@@ -49,3 +49,28 @@ def test_models_match_migrations(scratch_db: str) -> None:
     cfg = _config(scratch_db)
     command.upgrade(cfg, "head")
     command.check(cfg)  # raises if autogenerate would produce a new migration
+
+
+def test_migrate_entrypoint_upgrades_then_is_idempotent(scratch_db: str) -> None:
+    from sensorhub.migrate import run
+
+    config = ROOT / "alembic.ini"
+    assert run(scratch_db, config) == "upgraded"
+    assert run(scratch_db, config) == "up_to_date"
+
+
+def test_migrate_entrypoint_tolerates_newer_database(scratch_db: str) -> None:
+    """Rollback scenario: a newer release already migrated the DB further."""
+    from sensorhub.migrate import run
+
+    config = ROOT / "alembic.ini"
+    run(scratch_db, config)
+    engine = create_engine(scratch_db)
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE alembic_version SET version_num = '9999_from_the_future'"))
+    assert run(scratch_db, config) == "skipped_db_ahead"
+    with engine.connect() as conn:  # nothing was downgraded or touched
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == (
+            "9999_from_the_future"
+        )
+    engine.dispose()

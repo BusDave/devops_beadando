@@ -40,7 +40,7 @@ services:
   migrate:
     <<: *app
     restart: "no"
-    command: ["alembic", "upgrade", "head"]
+    command: ["python", "-m", "sensorhub.migrate"]
     depends_on:
       db:
         condition: service_healthy
