@@ -3,7 +3,7 @@
 Rollback-safe: if the database is already at a revision this release does not
 know (i.e. a NEWER release migrated it and we are now rolling back), it does
 not fail and does not downgrade. Migrations follow expand/contract
-(docs/adr/0005-migrations-and-rollback.md), so an older release keeps working
+(docs/adr/0006-migrations-and-rollback.md), so an older release keeps working
 on a newer schema; destructive "contract" steps ship only in a later release.
 """
 
@@ -21,6 +21,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError
 
+from sensorhub.db import CONNECT_ARGS
 from sensorhub.logs import setup_logging
 
 log = logging.getLogger("sensorhub.migrate")
@@ -40,7 +41,7 @@ def run(url: str, config_path: str | Path = "alembic.ini", wait_seconds: float =
     known = {rev.revision for rev in script.walk_revisions()}
     head = script.get_current_head()
 
-    engine = create_engine(url)
+    engine = create_engine(url, connect_args=CONNECT_ARGS)
     deadline = time.monotonic() + wait_seconds
     while True:
         try:
