@@ -63,6 +63,15 @@ mit fogadtam el, mit ellenőriztem és mit javítottam.
 | A smoke teszt egy másik (demo) szabály kézbesítését nézte | visszaállítás után a teszt hamisan elbukott | a teszt a saját céljának kézbesítését vizsgálja |
 | Visszaállított demo cél régi aláíró titokkal | `401 invalid signature`, dead kézbesítések | runbook-lépés; replay-jel mind kézbesült |
 
+## Incidens: kiszivárgott helyi kubeconfig
+
+A kind OpenTofu-provider a klaszter kubeconfigját (admin kulccsal) az `infra/` mappába írta, és az
+AI parancslánca a gitleaks figyelmeztetése ellenére commitolta és pusholta. A kulcs csak a gépen,
+`127.0.0.1`-en futó helyi klaszterhez volt jó. Teendők: CI leállítva, a commit javítva és
+force-pusholva (az én jóváhagyásommal), `infra/*-config` és `*.tfstate` gitignore-ba, a klaszter
+újraépítve (új kulcs), adatok mentésből visszaállítva. Tanulság: a titokkeresés eredménye
+*megállítja* a commitot (`gitleaks … && git commit`), nem csak figyelmeztet.
+
 ## Visszamenőleges egyszerűsítés
 
 Az 5. fázis közben átnéztem az egész projektet, és kivettem, amit a feladat nem kér:

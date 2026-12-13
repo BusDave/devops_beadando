@@ -39,6 +39,15 @@ make k8s-smoke ENV=prod
   `sensorhub.migrate` lépése „database is ahead” üzenettel kihagyja a migrációt (ADR 0006).
 - **Ne** `kubectl rollout undo` / `helm rollback`: a self-heal visszaírná a Git szerinti állapotra.
 
+## Próba (2026-12-13)
+| Lépés | Commit | Észlelés (Argo CD) | Kész (rolling update) | Ellenőrzés |
+|---|---|---|---|---|
+| v0.1.0 → prod | PR #2, `deploy(prod): v0.1.0` | 162 s | 173 s | `/healthz` → `sha-54b7add`, smoke OK |
+| v0.2.0 → prod | PR #3, `deploy(prod): v0.2.0` | 55 s | 64 s | `/healthz` → `sha-4a170fc`, smoke OK |
+| **rollback** v0.2.0 → v0.1.0 | `git revert` (`dc6eaa5`) | 84 s | 93 s | `/healthz` → `sha-54b7add`, migrate: „schema up to date”, smoke OK |
+
+Az észlelési idő az Argo CD 60 s-os lekérdezési ciklusától és annak szórásától függ.
+
 ## Eltérés (drift) – automatikus helyreállás
 Kézi változtatás (pl. `kubectl scale`) → az Argo CD selfHeal visszaállítja a Gitben lévő
 értékre. Mérve: `kubectl -n sensorhub-prod scale deploy/sensorhub-api --replicas=5`

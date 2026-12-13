@@ -35,6 +35,9 @@ make k8s-smoke ENV=prod
 | visszaállítás | 7 s; 5084 esemény, 345 kézbesítés, 7 eszköz – az esemény-azonosítók md5-je **egyezik** a mentés előttivel; séma `0002` |
 | smoke teszt prodon | OK |
 
+Második próba ugyanígy (a klaszter újraépítése kulcscsere miatt, `tofu destroy` + `make cluster-up`):
+113 s klaszter, 348 s minden Healthy, 8 s visszaállítás, 5694 esemény, md5 egyezik, smoke OK.
+
 Helyreállítási célok ebből: **RPO** = a legutóbbi mentés kora (a mentés kézi/ütemezhető);
 **RTO** ≈ 7 perc (klaszter + szinkron + visszaállítás).
 
