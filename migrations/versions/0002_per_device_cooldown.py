@@ -2,7 +2,7 @@
 
 Expand-only change: adds a table, touches no existing column. The previous
 application version keeps working on this schema, so the release can be rolled
-back without rolling back the database (see docs/adr/0004-*.md).
+back without rolling back the database (see docs/adr/0005-*.md).
 
 Revision ID: 0002_per_device_cooldown
 Revises: ee3854f0cd24

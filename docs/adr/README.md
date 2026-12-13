@@ -5,4 +5,5 @@
 | [0001](0001-python-fastapi.md) | Python + FastAPI, egy image több szereppel |
 | [0002](0002-postgres-as-queue.md) | Feladatsor PostgreSQL-ben (SKIP LOCKED + lease) |
 | [0003](0003-rule-language.md) | Saját, biztonságos szabálynyelv |
-| 0004 | Expand/contract migrációk, visszaállítás – *4. fázis* |
+| [0004](0004-supply-chain.md) | Ellátási lánc: GHCR, Trivy-kapu, Syft SBOM, keyless cosign |
+| 0005 | Expand/contract migrációk, visszaállítás – *4. fázis* |

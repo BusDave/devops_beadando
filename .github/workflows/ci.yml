@@ -1,30 +1,54 @@
+# CI/CD pipeline
+#
+#   lint ─┐
+#   test ─┼─▶ image (build → Trivy gate → push → SBOM → sign → verify) ─▶ smoke
+#   security (gitleaks + dependency scan) ─┘
+#
+# Pull requests: everything runs, but nothing is pushed or signed.
+# main:          the image is pushed as :main and :sha-<short>.
+# tags v*.*.*:   additionally :<version>, and a GitHub Release with the SBOM.
+#
+# Third-party actions are pinned to full commit SHAs (supply-chain hygiene);
+# Dependabot keeps the pins up to date.
+
 name: CI
 
 on:
   push:
     branches: [main]
+    tags: ["v*.*.*"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: "0.13.15"
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  HADOLINT_IMAGE: hadolint/hadolint:v2.16.1-debian@sha256:951bcea0b2477d88ccee6bb87c5b089a2f7820e47a0690ad57ba3e1595124d90
+  GITLEAKS_VERSION: "8.30.1"
 
 jobs:
+  # ------------------------------------------------------------------ quality
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.15"
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
+      - name: Dockerfile lint (hadolint)
+        run: docker run --rm -i "$HADOLINT_IMAGE" hadolint - < Dockerfile
 
   test:
     runs-on: ubuntu-latest
@@ -42,30 +66,253 @@ jobs:
     env:
       SENSORHUB_TEST_DATABASE_URL: postgresql+psycopg://sensorhub:ci-only-password@localhost:5432/sensorhub
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.15"
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
       - run: uv sync --frozen
       - name: Tests (unit + integration + e2e flows)
         run: >-
           uv run pytest --junitxml=reports/junit.xml
           --cov=sensorhub --cov-report=xml:reports/coverage.xml --cov-report=term
-      - uses: actions/upload-artifact@v4
+          --cov-fail-under=80
+      - name: Test summary
+        if: always()
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import xml.etree.ElementTree as ET
+          root = ET.parse("reports/junit.xml").getroot()
+          s = root if root.tag == "testsuite" else root.find("testsuite")
+          cov = ET.parse("reports/coverage.xml").getroot().get("line-rate")
+          print(f"### Tests: {s.get('tests')} run, {s.get('failures')} failed, "
+                f"{s.get('errors')} errors, {s.get('skipped')} skipped · line coverage {float(cov):.0%}")
+          EOF
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: test-reports
           path: reports/
 
-  compose-smoke:
-    # Proves the stack starts from a clean checkout and user flow 1 works
-    # against the real containers.
-    needs: [lint, test]
+  # ------------------------------------------------------------------ security
+  security:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # upload SARIF to the Security tab
     steps:
-      - uses: actions/checkout@v4
-      - run: docker compose up --build -d --wait
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # scan the whole history, not just the last commit
+      - name: Secret scan (gitleaks, full history)
+        run: |
+          base=https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}
+          curl -fsSLO "$base/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLO "$base/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          grep linux_x64.tar.gz "gitleaks_${GITLEAKS_VERSION}_checksums.txt" | sha256sum -c -
+          tar xzf "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" gitleaks
+          ./gitleaks git . --redact --verbose --report-format sarif --report-path gitleaks.sarif
+      - name: Dependency scan (Trivy, uv.lock)
+        run: |
+          trivy() { docker run --rm -v "$HOME/.cache/trivy:/root/.cache/trivy" \
+                      -v "$PWD:/src" -w /src "$TRIVY_IMAGE" "$@"; }
+          trivy fs --scanners vuln --format sarif --output trivy-fs.sarif .
+          trivy fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
+      - name: Upload SARIF
+        if: always() && github.event_name != 'pull_request'
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy-fs.sarif
+          category: dependencies
+
+  # ------------------------------------------------------------------ artifact
+  image:
+    needs: [lint, test, security]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub Release on tags
+      packages: write # push to GHCR
+      id-token: write # keyless cosign signing (OIDC), no long-lived key
+      security-events: write
+    outputs:
+      image: ${{ steps.vars.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: vars
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/sensorhub" >> "$GITHUB_OUTPUT"
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.vars.outputs.image }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=ref,event=branch
+            type=sha,prefix=sha-,format=short
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # 1) Build for the scanner first: nothing vulnerable is ever published.
+      - name: Build (amd64, local)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: sensorhub:scan
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Vulnerability gate (Trivy image scan)
+        run: |
+          trivy() { docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+                      -v "$HOME/.cache/trivy:/root/.cache/trivy" \
+                      -v "$PWD:/src" -w /src "$TRIVY_IMAGE" "$@"; }
+          trivy image --scanners vuln --format sarif --output trivy-image.sarif sensorhub:scan
+          echo '### Image vulnerabilities (fixable HIGH/CRITICAL fail the build)' >> "$GITHUB_STEP_SUMMARY"
+          trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+                --format table sensorhub:scan | tee -a "$GITHUB_STEP_SUMMARY"
+          trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+                --exit-code 1 --quiet sensorhub:scan
+      - name: Upload image SARIF
+        if: always() && env.PUBLISH == 'true'
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy-image.sarif
+          category: container-image
+
+      # 2) Publish (multi-arch: amd64 for CI/servers, arm64 for Apple Silicon).
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: env.PUBLISH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }} # short-lived, issued per run
+      - name: Build and push (amd64 + arm64)
+        id: push
+        if: env.PUBLISH == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ github.sha }}
+          provenance: mode=max # SLSA build provenance attestation
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # 3) SBOM of exactly what was pushed.
+      - name: Generate SBOM (Syft, SPDX)
+        if: env.PUBLISH == 'true'
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.vars.outputs.image }}@${{ steps.push.outputs.digest }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+      - name: Generate SBOM (Syft, CycloneDX)
+        if: env.PUBLISH == 'true'
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.vars.outputs.image }}@${{ steps.push.outputs.digest }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          format: cyclonedx-json
+          output-file: sbom.cdx.json
+          upload-artifact: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.PUBLISH == 'true'
+        with:
+          name: sbom
+          path: sbom.*.json
+
+      # 4) Sign + attest (keyless: identity = this workflow, logged in Rekor).
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: env.PUBLISH == 'true'
+      - name: Sign image and attach SBOM attestation
+        if: env.PUBLISH == 'true'
+        env:
+          REF: ${{ steps.vars.outputs.image }}@${{ steps.push.outputs.digest }}
+        run: |
+          cosign sign --yes "$REF"
+          cosign attest --yes --type spdxjson --predicate sbom.spdx.json "$REF"
+      - name: Verify signature (what a deployer would run)
+        if: env.PUBLISH == 'true'
+        env:
+          REF: ${{ steps.vars.outputs.image }}@${{ steps.push.outputs.digest }}
+          IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/ci.yml@${{ github.ref }}
+        run: |
+          cosign verify "$REF" \
+            --certificate-identity "$IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          cosign verify-attestation "$REF" --type spdxjson \
+            --certificate-identity "$IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          {
+            echo "### Published image"
+            echo '```'
+            echo "$REF"
+            echo "tags: $(echo '${{ steps.meta.outputs.tags }}' | tr '\n' ' ')"
+            echo '```'
+            echo "Signature and SBOM attestation verified with cosign ✅"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          generate_release_notes: true
+          files: |
+            sbom.spdx.json
+            sbom.cdx.json
+          body: |
+            Image: `${{ steps.vars.outputs.image }}@${{ steps.push.outputs.digest }}`
+
+            Verify:
+            ```
+            cosign verify ${{ steps.vars.outputs.image }}@${{ steps.push.outputs.digest }} \
+              --certificate-identity https://github.com/${{ github.repository }}/.github/workflows/ci.yml@${{ github.ref }} \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com
+            ```
+
+  # ------------------------------------------------------------------ smoke
+  smoke:
+    # Starts the stack from a clean checkout and runs user flow 1 against the
+    # real containers. On main/tags it uses the exact image that was just
+    # published (same digest), on PRs it builds from source.
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: needs.image.outputs.digest != ''
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Start stack
+        env:
+          SENSORHUB_IMAGE: ${{ needs.image.outputs.digest && format('{0}@{1}', needs.image.outputs.image, needs.image.outputs.digest) || 'sensorhub:local' }}
+        run: |
+          echo "image under test: $SENSORHUB_IMAGE"
+          if [[ "$SENSORHUB_IMAGE" == sensorhub:local ]]; then
+            docker compose up --build -d --wait
+          else
+            docker compose up --no-build -d --wait
+          fi
       - run: ./scripts/smoke-test.sh
       - if: failure()
         run: docker compose logs

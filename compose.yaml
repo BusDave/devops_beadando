@@ -10,7 +10,8 @@ x-app: &app
     context: .
     args:
       VERSION: ${SENSORHUB_VERSION:-local}
-  image: sensorhub:local
+  # CI sets SENSORHUB_IMAGE to the published digest to smoke-test the real artifact.
+  image: ${SENSORHUB_IMAGE:-sensorhub:local}
   restart: unless-stopped
   environment: &app-env
     SENSORHUB_DATABASE_URL: postgresql+psycopg://sensorhub:${POSTGRES_PASSWORD:-local-dev-db-password}@db:5432/sensorhub

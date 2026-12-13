@@ -1,5 +1,7 @@
 # SensorHub – IoT eseményközvetítő szabálymotorral
 
+[![CI](https://github.com/BusDave/devops_beadando/actions/workflows/ci.yml/badge.svg)](https://github.com/BusDave/devops_beadando/actions/workflows/ci.yml)
+
 Eszközök (szenzorok) HTTP-n eseményeket küldenek → a rendszer eltárolja őket →
 a felhasználó által megadott **szabályok** alapján (`temperature > 32 and humidity < 25`)
 **megbízhatóan** értesítést küld webhook / Discord célokra: újrapróbálással,
@@ -13,7 +15,8 @@ HMAC-aláírással, dead-letter sorral és kézi újraküldéssel.
 | Megfigyelhetőség | Prometheus metrikák (`/metrics`), JSON naplók, request-id |
 
 Részletek: [architektúra](docs/architecture.md) · [felhasználói folyamatok](docs/user-flows.md) ·
-[döntések (ADR)](docs/adr/) · [AI-használat](docs/ai-usage.md)
+[döntések (ADR)](docs/adr/) · [biztonság és ellátási lánc](docs/security.md) ·
+[AI-használat](docs/ai-usage.md)
 
 ## Gyors indítás (tiszta gépen)
 
@@ -108,7 +111,7 @@ compose.yaml      helyi környezet · Dockerfile: egy image, több szerep
 ## Ütemterv
 
 - [x] 1. fázis – alkalmazás, tesztek, Docker Compose, alap CI
-- [ ] 2. fázis – image build + GHCR, Trivy, SBOM, cosign aláírás
+- [x] 2. fázis – image build + GHCR, Trivy, SBOM, cosign aláírás ([részletek](docs/security.md))
 - [ ] 3. fázis – Kubernetes (k3d), Kustomize dev/prod, titokkezelés
 - [ ] 4. fázis – Argo CD GitOps, verzióváltás és rollback
 - [ ] 5. fázis – Prometheus/Grafana/Loki, SLO-k, riasztások

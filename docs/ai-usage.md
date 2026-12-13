@@ -20,5 +20,13 @@ mit fogadtam el, mit ellenőriztem és mit javítottam.
 | Nem létező base image tag (`uv:0.13-python3.13-…`) | `docker compose build` hibája | hivatalos python:slim + pinelt `uv` bináris |
 | Szinkron DB-hívás `async` végpontban (event loop blokkolása) | kódáttekintés | `run_in_threadpool` |
 
+## 2. fázis – ellenőrzés és javítások
+
+| Téma | Mi történt | Döntés |
+|---|---|---|
+| Actionök verziói | az AI emlékezetből régebbi főverziókat írt volna | a GitHub API-ból lekérdezett aktuális release-ek, commit SHA-ra pinelve; az inputokat az `action.yml`-ből ellenőriztem |
+| Image-sérülékenységek | az első Trivy-futás 19 csomagban talált javítható HIGH hibát; a táblázatos kimenet levágása miatt elsőre csak a Python-csomagok látszottak | JSON-kimenettel teljes lista; a hibák a `pip` vendorolt csomagjaiból és a bookworm alapból jöttek → trixie, pip törlése, biztonsági frissítések → 0 |
+| Trivy GitHub Action | harmadik féltől származó Action helyett a hivatalos konténer-image digestre pinelve | kisebb ellátásilánc-kockázat |
+
 ## Amit tudatosan nem vettem át
 - *(a további fázisokban bővül)*
