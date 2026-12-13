@@ -47,6 +47,8 @@ Előfeltétel: `kind`, `helm`, `kubectl` (macOS: `brew install kind helm`).
 make cluster-up            # kind + namespace-ek + generált titkok + Argo CD + Applications
 make gitops-status         # mindkét környezet Synced/Healthy? melyik image fut?
 make k8s-smoke ENV=prod    # 1. folyamat port-forwardon keresztül
+make grafana               # dashboard: http://localhost:3000 (SLO-k, verzió, sor)
+make prometheus            # célpontok, szabályok, riasztások: http://localhost:9090
 make argocd-ui             # Argo CD felület: https://localhost:8443
 make chart-check           # helm lint + sémavalidálás
 make cluster-down
@@ -124,15 +126,16 @@ tests/            unit · integration · e2e felhasználói folyamatok
 scripts/          bootstrap.sh (klaszter + titkok) · smoke-test.sh · k8s-smoke.sh
 docs/             architektúra, ADR-ek, folyamatok, AI-használat
 chart/            Helm chart + values-dev.yaml / values-prod.yaml · kind.yaml: klaszter
-gitops/           Argo CD AppProject + Applications (dev, prod)
+gitops/           Argo CD AppProject + Applications (dev, prod, monitoring)
+observability/    Prometheus (SLO-szabályok, riasztások + teszt) és Grafana dashboard
 compose.yaml      helyi környezet · Dockerfile: egy image, több szerep
 ```
 
 ## Ütemterv
 
 - [x] 1. fázis – alkalmazás, tesztek, Docker Compose, alap CI
-- [x] 2. fázis – image build + GHCR, Trivy, SBOM, cosign aláírás ([részletek](docs/security.md))
+- [x] 2. fázis – image build + GHCR, Trivy, SBOM ([részletek](docs/security.md))
 - [x] 3. fázis – Kubernetes (kind), Helm chart dev/prod, titokkezelés ([ADR 0005](docs/adr/0005-kubernetes-kind-helm.md))
 - [x] 4. fázis – Argo CD GitOps, verzióváltás és rollback ([runbook](docs/runbooks/release-and-rollback.md))
-- [ ] 5. fázis – Prometheus/Grafana/Loki, SLO-k, riasztások
+- [x] 5. fázis – Prometheus, Grafana dashboard, SLO-k, riasztások ([részletek](docs/observability.md))
 - [ ] 6. fázis – backup/restore és hibainjektálási próbák, runbookok

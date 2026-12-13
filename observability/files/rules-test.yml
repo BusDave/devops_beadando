@@ -1,0 +1,51 @@
+# promtool test rules files/rules-test.yml  (run in CI)
+rule_files: [rules.yml]
+evaluation_interval: 30s
+tests:
+  # 10 % of ingest requests fail for 15 min → burn-rate alert fires.
+  - interval: 30s
+    input_series:
+      - series: 'sensorhub_http_requests_total{namespace="sensorhub-prod",route="/api/v1/events",status="202"}'
+        values: "0+90x40"
+      - series: 'sensorhub_http_requests_total{namespace="sensorhub-prod",route="/api/v1/events",status="503"}'
+        values: "0+10x40"
+    promql_expr_test:
+      - expr: sensorhub:ingest_availability:ratio_rate5m
+        eval_time: 15m
+        exp_samples:
+          - labels: 'sensorhub:ingest_availability:ratio_rate5m{namespace="sensorhub-prod"}'
+            value: 0.9
+    alert_rule_test:
+      - alertname: SensorHubIngestErrorBudgetBurn
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels: { severity: page, namespace: sensorhub-prod }
+            exp_annotations:
+              summary: "sensorhub-prod: ingest is failing (availability SLO 99.5 %)"
+  # Healthy traffic (no 5xx series at all) → availability 1, no alert.
+  - interval: 30s
+    input_series:
+      - series: 'sensorhub_http_requests_total{namespace="sensorhub-prod",route="/api/v1/events",status="202"}'
+        values: "0+100x40"
+    promql_expr_test:
+      - expr: sensorhub:ingest_availability:ratio_rate5m
+        eval_time: 15m
+        exp_samples:
+          - labels: 'sensorhub:ingest_availability:ratio_rate5m{namespace="sensorhub-prod"}'
+            value: 1
+    alert_rule_test:
+      - alertname: SensorHubIngestErrorBudgetBurn
+        eval_time: 15m
+        exp_alerts: []
+  # A dead-lettered delivery → warning.
+  - interval: 1m
+    input_series:
+      - series: 'sensorhub_delivery_attempts_total{namespace="sensorhub-dev",pod="w",result="dead"}'
+        values: "0 0 1 1 1"
+    alert_rule_test:
+      - alertname: SensorHubDeadLetters
+        eval_time: 4m
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: sensorhub-dev }
+            exp_annotations:
+              summary: "sensorhub-dev: deliveries gave up - check targets, then POST /api/v1/deliveries/replay"

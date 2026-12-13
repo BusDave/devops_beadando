@@ -21,7 +21,7 @@ Az Argo CD 60 mp-enként (és minden élő változásra) összeveti és alkalmaz
    git tag -a v0.2.0 -m "v0.2.0" <commit> && git push origin v0.2.0
    ```
 2. CI `release` job: **nem épít újra**; a commit `sha-xxxxxxx` image-ét (ugyanaz a digest, ami
-   dev-ben futott) ellenőrzi (cosign), felcímkézi `0.2.0`/`0.2`-re, GitHub Release + SBOM,
+   dev-ben futott) felcímkézi `0.2.0`-ra, GitHub Release + SBOM,
    majd pusholja a `release/v0.2.0` ágat (a digest a `values-prod.yaml`-ban) és PR-t nyit
    (vagy a job összefoglalójában linket ad a PR megnyitásához).
 3. A PR átnézése → **merge = élesítés**. Az Argo CD telepíti; a rolling update

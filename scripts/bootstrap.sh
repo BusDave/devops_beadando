@@ -44,6 +44,14 @@ for env in dev prod; do
       --from-literal=demo-signing-secret="$(openssl rand -hex 24)" >/dev/null
   fi
 done
+step "namespace monitoring"
+kubectl create namespace monitoring --dry-run=client -o yaml \
+  | kubectl label --local -f - -o yaml pod-security.kubernetes.io/enforce=restricted \
+  | kubectl apply -f - >/dev/null
+kubectl -n monitoring get secret grafana-admin >/dev/null 2>&1 \
+  || kubectl -n monitoring create secret generic grafana-admin \
+       --from-literal=password="$(openssl rand -hex 16)" >/dev/null
+
 if [[ "${SKIP_ARGOCD:-0}" != 1 ]]; then
   ARGOCD_VERSION=v3.6.6
   if kubectl get namespace argocd >/dev/null 2>&1; then

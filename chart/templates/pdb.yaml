@@ -1,0 +1,15 @@
+{{- if .Values.pdb.enabled }}
+{{- range $name := list "sensorhub-api" "sensorhub-worker" }}
+---
+# Voluntary disruptions (node drain, upgrades) leave at least one pod running.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels: {{- include "sensorhub.labels" (dict "ctx" $ "name" $name "component" "availability") | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/instance: {{ $.Release.Name }} }
+{{- end }}
+{{- end }}

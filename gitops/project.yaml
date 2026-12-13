@@ -6,17 +6,20 @@ metadata:
   name: sensorhub
   namespace: argocd
 spec:
-  description: SensorHub dev and prod
+  description: SensorHub dev, prod and its monitoring
   sourceRepos:
     - https://github.com/BusDave/devops_beadando.git
   destinations:
     - { namespace: sensorhub-dev, server: https://kubernetes.default.svc }
     - { namespace: sensorhub-prod, server: https://kubernetes.default.svc }
+    - { namespace: monitoring, server: https://kubernetes.default.svc }
   clusterResourceWhitelist: [] # nothing cluster-scoped
   namespaceResourceWhitelist:
     - { group: "", kind: Service }
     - { group: "", kind: ConfigMap }
     - { group: apps, kind: Deployment }
     - { group: apps, kind: StatefulSet }
-    - { group: networking.k8s.io, kind: NetworkPolicy }
     - { group: policy, kind: PodDisruptionBudget }
+    - { group: "", kind: ServiceAccount }
+    - { group: rbac.authorization.k8s.io, kind: Role }
+    - { group: rbac.authorization.k8s.io, kind: RoleBinding }

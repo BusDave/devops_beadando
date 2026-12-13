@@ -33,7 +33,7 @@ Argo CD-t használt.
 ## Megbízhatósági beállítások
 Erőforrás-kérések és -limitek minden konténeren · startup/liveness/readiness probe-ok
 (a readiness az adatbázist is nézi) · `maxUnavailable: 0` rolling update · prod-ban 2 replika
-és PodDisruptionBudget · NetworkPolicy: az adatbázist csak az app komponensek érik el ·
+és PodDisruptionBudget ·
 nem-root, read-only root fájlrendszer, minden capability eldobva · `enableServiceLinks: false`.
 
 ## Bizonyíték

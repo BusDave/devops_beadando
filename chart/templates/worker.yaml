@@ -22,6 +22,8 @@ spec:
     metadata:
       labels: {{- include "sensorhub.labels" (dict "ctx" . "name" "sensorhub-worker" "component" "worker") | nindent 8 }}
       annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9100"
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
       # SIGTERM → in-flight deliveries finish; leases cover a hard kill.

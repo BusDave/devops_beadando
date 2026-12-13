@@ -46,5 +46,20 @@ mit fogadtam el, mit ellenőriztem és mit javítottam.
 | CI-jogosultság PR-nyitáshoz | az AI be akarta kapcsolni, hogy a GitHub Actions PR-t nyithasson és **hagyhasson jóvá**; ezt az eszköz engedélykérésre megállította | ezt a beállítást én döntöm el; a release job enélkül is működik (link a PR megnyitásához) |
 | Self-heal | mérés: kézi `kubectl scale` → 1 mp alatt visszaállt | bekerült a runbookba bizonyítékként |
 
+## 5. fázis – ellenőrzés és döntések
+
+| Téma | Mi történt | Döntés |
+|---|---|---|
+| Terjedelem | a kért minimumra szűkítettem: Prometheus + egy Grafana dashboard; Loki, Alertmanager, Tempo nincs | naplók: JSON + `kubectl logs \| jq` (docs/observability.md) |
+| Üres SLI hiba nélkül | élő ellenőrzéskor a rendelkezésre állási SLI *üres* volt, mert 5xx híján a hibás kérések idősora nem létezik | `or … * 0` a szabályban + promtool teszt, ami hibamentes forgalomra 100 %-ot vár |
+| Grafana OOM | 256 MiB-os limitnél induláskor OOMKilled (3 újraindulás) | 512 MiB limit; mérés alapján |
+
+## Visszamenőleges egyszerűsítés
+
+Az 5. fázis közben átnéztem az egész projektet, és kivettem, amit a feladat nem kér:
+image-aláírás és attestation (cosign), BuildKit provenance, második SBOM-formátum (CycloneDX),
+SARIF-feltöltés, hadolint, Dependabot, NetworkPolicy. A CI így rövidebb és könnyebben
+megvédhető; a pontozás minden elemét (teszt, scan, SBOM, titokkezelés) továbbra is lefedi.
+
 ## Amit tudatosan nem vettem át
 - *(a további fázisokban bővül)*

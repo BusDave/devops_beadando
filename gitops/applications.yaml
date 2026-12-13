@@ -47,3 +47,22 @@ spec:
     retry:
       limit: 5
       backoff: { duration: 10s, factor: 2, maxDuration: 3m }
+---
+# Prometheus (metrics, SLO rules, alerts) + Grafana (dashboard), from observability/.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+spec:
+  project: sensorhub
+  source:
+    repoURL: https://github.com/BusDave/devops_beadando.git
+    targetRevision: main
+    path: observability
+    helm: { releaseName: monitoring }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated: { enabled: true, prune: true, selfHeal: true }

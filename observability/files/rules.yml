@@ -1,0 +1,80 @@
+# SLIs, SLOs and alerts. Explained in docs/observability.md.
+groups:
+  - name: sensorhub-sli
+    rules:
+      # SLI 1 - ingest availability: share of POST /api/v1/events not answered with 5xx.
+      # SLO: 99.5 %  → error budget 0.5 %
+      - record: sensorhub:ingest_availability:ratio_rate5m
+        expr: |
+          1 - (
+            (
+              sum by (namespace) (rate(sensorhub_http_requests_total{route="/api/v1/events", status=~"5.."}[5m]))
+              or  # no 5xx series at all = 0 errors (otherwise the result would be empty)
+              sum by (namespace) (rate(sensorhub_http_requests_total{route="/api/v1/events"}[5m])) * 0
+            )
+            /
+            sum by (namespace) (rate(sensorhub_http_requests_total{route="/api/v1/events"}[5m]))
+          )
+      - record: sensorhub:ingest_availability:ratio_rate1h
+        expr: |
+          1 - (
+            (
+              sum by (namespace) (rate(sensorhub_http_requests_total{route="/api/v1/events", status=~"5.."}[1h]))
+              or  # no 5xx series at all = 0 errors (otherwise the result would be empty)
+              sum by (namespace) (rate(sensorhub_http_requests_total{route="/api/v1/events"}[1h])) * 0
+            )
+            /
+            sum by (namespace) (rate(sensorhub_http_requests_total{route="/api/v1/events"}[1h]))
+          )
+      # SLI 2 - delivery latency: share of successful deliveries that arrived within
+      # 30 s of the event being received.  SLO: 95 %  → error budget 5 %
+      - record: sensorhub:delivery_within_30s:ratio_rate5m
+        expr: |
+          sum by (namespace) (rate(sensorhub_delivery_e2e_latency_seconds_bucket{le="30.0"}[5m]))
+          /
+          sum by (namespace) (rate(sensorhub_delivery_e2e_latency_seconds_count[5m]))
+      - record: sensorhub:delivery_within_30s:ratio_rate1h
+        expr: |
+          sum by (namespace) (rate(sensorhub_delivery_e2e_latency_seconds_bucket{le="30.0"}[1h]))
+          /
+          sum by (namespace) (rate(sensorhub_delivery_e2e_latency_seconds_count[1h]))
+
+  - name: sensorhub-alerts
+    rules:
+      # Multi-window burn rate: budget burning 14.4x faster than allowed (would be
+      # gone in ~2 days of a 30-day window), confirmed on both 1 h and 5 m windows.
+      - alert: SensorHubIngestErrorBudgetBurn
+        expr: |
+          (1 - sensorhub:ingest_availability:ratio_rate1h) > (14.4 * 0.005)
+          and
+          (1 - sensorhub:ingest_availability:ratio_rate5m) > (14.4 * 0.005)
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.namespace }}: ingest is failing (availability SLO 99.5 %)"
+      - alert: SensorHubDeliveryLatencyBudgetBurn
+        expr: |
+          (1 - sensorhub:delivery_within_30s:ratio_rate1h) > (14.4 * 0.05)
+          and
+          (1 - sensorhub:delivery_within_30s:ratio_rate5m) > (14.4 * 0.05)
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.namespace }}: deliveries are slow (SLO: 95 % within 30 s)"
+      - alert: SensorHubDeadLetters
+        expr: sum by (namespace) (increase(sensorhub_delivery_attempts_total{result="dead"}[10m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.namespace }}: deliveries gave up - check targets, then POST /api/v1/deliveries/replay"
+      - alert: SensorHubDeliveryBacklog
+        expr: max by (namespace) (sensorhub_queue_oldest_age_seconds{queue="deliveries"}) > 300
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.namespace }}: oldest pending delivery is older than 5 minutes"
+      - alert: SensorHubComponentDown
+        expr: up{job="sensorhub"} == 0
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} cannot be scraped"

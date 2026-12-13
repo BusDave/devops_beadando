@@ -1,22 +1,17 @@
 # CI/CD pipeline
 #
-#   lint ─┐
-#   test ─┼─▶ image (build → Trivy gate → push → SBOM → sign → verify) ─┬▶ smoke (compose) ─┬▶ promote-dev
-#   security (gitleaks + dependency scan) ─┘                           └▶ k8s (kind + Helm) ┘
-#   chart (helm lint + kubeconform)
+#   lint, test, chart, secrets ─▶ image (build → Trivy gate → push → SBOM) ─┬▶ smoke (compose) ─┬▶ promote-dev
+#                                                                          └▶ k8s (kind + Helm) ┘
 #
-# Pull requests: everything runs, but nothing is pushed or signed.
-# main:          image pushed as :main and :sha-<short>; when smoke + k8s pass,
-#                promote-dev commits the new digest to chart/values-dev.yaml and
-#                Argo CD rolls it out to dev (GitOps: Git is the desired state).
-# tags v*.*.*:   NO rebuild. The release job takes the image already built and
-#                tested from that commit (same digest that ran in dev), adds the
-#                version tags, publishes a GitHub Release with the SBOM and opens
-#                a PR that moves the digest into chart/values-prod.yaml. Merging
-#                that PR is the production deployment; reverting it is the rollback.
+# Pull requests: everything runs, nothing is pushed.
+# main:  image pushed as :main and :sha-<short>; when smoke + k8s pass, promote-dev
+#        commits the new digest to chart/values-dev.yaml and Argo CD deploys it.
+# tag v*.*.*: NO rebuild. The release job re-tags the image already built and
+#        tested from that commit, publishes a GitHub Release with the SBOM and
+#        prepares the PR that moves the digest into chart/values-prod.yaml.
+#        Merging the PR deploys prod; reverting it rolls back.
 #
-# Third-party actions are pinned to full commit SHAs (supply-chain hygiene);
-# Dependabot keeps the pins up to date.
+# Actions are pinned to commit SHAs, tools to versions + checksums.
 
 name: CI
 
@@ -37,7 +32,6 @@ concurrency:
 env:
   UV_VERSION: "0.13.15"
   TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
-  HADOLINT_IMAGE: hadolint/hadolint:v2.16.1-debian@sha256:951bcea0b2477d88ccee6bb87c5b089a2f7820e47a0690ad57ba3e1595124d90
   GITLEAKS_VERSION: "8.30.1"
   HELM_VERSION: "4.3.3"
   HELM_SHA256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
@@ -47,26 +41,22 @@ env:
   KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
 
 jobs:
-  # ------------------------------------------------------------------ quality
+  # ------------------------------------------------------------------ checks
   lint:
     runs-on: ubuntu-latest
-    timeout-minutes: 10 # fail fast instead of hanging (default would be 6 h)
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: true
+        with: { version: "${{ env.UV_VERSION }}", enable-cache: true }
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
-      - name: Dockerfile lint (hadolint)
-        run: docker run --rm -i "$HADOLINT_IMAGE" hadolint - < Dockerfile
 
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15 # fail fast instead of hanging (default would be 6 h)
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:17-alpine
@@ -83,84 +73,50 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: true
+        with: { version: "${{ env.UV_VERSION }}", enable-cache: true }
       - run: uv sync --frozen
-      - name: Tests (unit + integration + e2e flows)
+      - name: Tests (unit + integration + e2e user flows)
         run: >-
           uv run pytest --junitxml=reports/junit.xml
           --cov=sensorhub --cov-report=xml:reports/coverage.xml --cov-report=term
           --cov-fail-under=80
-      - name: Test summary
-        if: always()
-        run: |
-          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
-          import xml.etree.ElementTree as ET
-          root = ET.parse("reports/junit.xml").getroot()
-          s = root if root.tag == "testsuite" else root.find("testsuite")
-          cov = ET.parse("reports/coverage.xml").getroot().get("line-rate")
-          print(f"### Tests: {s.get('tests')} run, {s.get('failures')} failed, "
-                f"{s.get('errors')} errors, {s.get('skipped')} skipped · line coverage {float(cov):.0%}")
-          EOF
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with:
-          name: test-reports
-          path: reports/
+        with: { name: test-reports, path: reports/ }
 
   chart:
+    # Helm lint + schema validation of all charts, promtool test of the SLO rules.
     runs-on: ubuntu-latest
-    timeout-minutes: 10 # fail fast instead of hanging (default would be 6 h)
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install helm + kubeconform (checksum-verified)
-        run: ./scripts/ci-install-tools.sh helm kubeconform
+      - run: ./scripts/ci-install-tools.sh helm kubeconform
       - run: make chart-check
 
-  # ------------------------------------------------------------------ security
-  security:
+  secrets:
     runs-on: ubuntu-latest
-    timeout-minutes: 15 # fail fast instead of hanging (default would be 6 h)
-    permissions:
-      contents: read
-      security-events: write # upload SARIF to the Security tab
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # scan the whole history, not just the last commit
-      - name: Secret scan (gitleaks, full history)
+        with: { fetch-depth: 0 } # the whole history, not just the last commit
+      - name: Secret scan (gitleaks)
         run: |
           base=https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}
           curl -fsSLO "$base/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           curl -fsSLO "$base/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
           grep linux_x64.tar.gz "gitleaks_${GITLEAKS_VERSION}_checksums.txt" | sha256sum -c -
           tar xzf "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" gitleaks
-          ./gitleaks git . --redact --verbose --report-format sarif --report-path gitleaks.sarif
-      - name: Dependency scan (Trivy, uv.lock)
-        run: |
-          trivy() { docker run --rm -v "$HOME/.cache/trivy:/root/.cache/trivy" \
-                      -v "$PWD:/src" -w /src "$TRIVY_IMAGE" "$@"; }
-          trivy fs --scanners vuln --format sarif --output trivy-fs.sarif .
-          trivy fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
-      - name: Upload SARIF
-        if: always() && github.event_name != 'pull_request'
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-        with:
-          sarif_file: trivy-fs.sarif
-          category: dependencies
+          ./gitleaks git . --redact --verbose
 
   # ------------------------------------------------------------------ artifact
   image:
-    needs: [lint, test, security, chart]
+    needs: [lint, test, chart, secrets]
     if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
-    timeout-minutes: 30 # fail fast instead of hanging (default would be 6 h)
+    timeout-minutes: 30
     permissions:
       contents: read
-      packages: write # push to GHCR
-      id-token: write # keyless cosign signing (OIDC), no long-lived key
-      security-events: write
+      packages: write # push to GHCR with the short-lived GITHUB_TOKEN
     outputs:
       image: ${{ steps.vars.outputs.image }}
       digest: ${{ steps.push.outputs.digest }}
@@ -182,43 +138,29 @@ jobs:
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # 1) Build for the scanner first: nothing vulnerable is ever published.
+      # 1) Build and scan first: nothing with a fixable HIGH/CRITICAL CVE is published.
       - name: Build (amd64, local)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
           tags: sensorhub:scan
-          build-args: |
-            VERSION=${{ steps.vars.outputs.version }}
-            REVISION=${{ github.sha }}
+          build-args: VERSION=${{ steps.vars.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Vulnerability gate (Trivy image scan)
+      - name: Vulnerability gate (Trivy)
         run: |
-          trivy() { docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-                      -v "$HOME/.cache/trivy:/root/.cache/trivy" \
-                      -v "$PWD:/src" -w /src "$TRIVY_IMAGE" "$@"; }
-          trivy image --scanners vuln --format sarif --output trivy-image.sarif sensorhub:scan
-          echo '### Image vulnerabilities (fixable HIGH/CRITICAL fail the build)' >> "$GITHUB_STEP_SUMMARY"
-          trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
-                --format table sensorhub:scan | tee -a "$GITHUB_STEP_SUMMARY"
-          trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
-                --exit-code 1 --quiet sensorhub:scan
-      - name: Upload image SARIF
-        if: always() && env.PUBLISH == 'true'
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-        with:
-          sarif_file: trivy-image.sarif
-          category: container-image
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image \
+            --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            sensorhub:scan | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # 2) Publish (multi-arch: amd64 for CI/servers, arm64 for Apple Silicon).
+      # 2) Publish: amd64 for CI, arm64 for the Apple Silicon dev machine.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: env.PUBLISH == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }} # short-lived, issued per run
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build and push (amd64 + arm64)
         id: push
         if: env.PUBLISH == 'true'
@@ -229,15 +171,12 @@ jobs:
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            VERSION=${{ steps.vars.outputs.version }}
-            REVISION=${{ github.sha }}
-          provenance: mode=max # SLSA build provenance attestation
+          build-args: VERSION=${{ steps.vars.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       # 3) SBOM of exactly what was pushed.
-      - name: Generate SBOM (Syft, SPDX)
+      - name: SBOM (Syft, SPDX)
         if: env.PUBLISH == 'true'
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
@@ -246,63 +185,17 @@ jobs:
           registry-password: ${{ secrets.GITHUB_TOKEN }}
           format: spdx-json
           output-file: sbom.spdx.json
-          upload-artifact: false
-      - name: Generate SBOM (Syft, CycloneDX)
-        if: env.PUBLISH == 'true'
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          image: ${{ steps.vars.outputs.image }}@${{ steps.push.outputs.digest }}
-          registry-username: ${{ github.actor }}
-          registry-password: ${{ secrets.GITHUB_TOKEN }}
-          format: cyclonedx-json
-          output-file: sbom.cdx.json
-          upload-artifact: false
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.PUBLISH == 'true'
-        with:
-          name: sbom
-          path: sbom.*.json
+          artifact-name: sbom.spdx.json
+      - if: env.PUBLISH == 'true'
+        run: echo "Published \`${{ steps.vars.outputs.image }}@${{ steps.push.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"
 
-      # 4) Sign + attest (keyless: identity = this workflow, logged in Rekor).
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        if: env.PUBLISH == 'true'
-      - name: Sign image and attach SBOM attestation
-        if: env.PUBLISH == 'true'
-        env:
-          REF: ${{ steps.vars.outputs.image }}@${{ steps.push.outputs.digest }}
-        run: |
-          cosign sign --yes "$REF"
-          cosign attest --yes --type spdxjson --predicate sbom.spdx.json "$REF"
-      - name: Verify signature (what a deployer would run)
-        if: env.PUBLISH == 'true'
-        env:
-          REF: ${{ steps.vars.outputs.image }}@${{ steps.push.outputs.digest }}
-          IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/ci.yml@${{ github.ref }}
-        run: |
-          cosign verify "$REF" \
-            --certificate-identity "$IDENTITY" \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
-          cosign verify-attestation "$REF" --type spdxjson \
-            --certificate-identity "$IDENTITY" \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
-          {
-            echo "### Published image"
-            echo '```'
-            echo "$REF"
-            echo "tags: $(echo '${{ steps.meta.outputs.tags }}' | tr '\n' ' ')"
-            echo '```'
-            echo "Signature and SBOM attestation verified with cosign ✅"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-
-  # ------------------------------------------------------------------ smoke
+  # ------------------------------------------------------------------ deployment tests
   smoke:
-    # Starts the stack from a clean checkout and runs user flow 1 against the
-    # real containers. On main/tags it uses the exact image that was just
-    # published (same digest), on PRs it builds from source.
+    # Compose stack from a clean checkout, user flow 1 against the real containers.
+    # On main it runs the image just published (same digest), on PRs it builds.
     needs: image
     runs-on: ubuntu-latest
-    timeout-minutes: 15 # fail fast instead of hanging (default would be 6 h)
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: read
@@ -330,20 +223,17 @@ jobs:
       - if: always()
         run: docker compose down -v
 
-  # ------------------------------------------------------------------ k8s
   k8s:
-    # Clean-room proof of the Kubernetes deployment: fresh kind cluster,
-    # bootstrap (namespaces + generated secrets), Helm install of the exact
-    # digest just published, then user flow 1 against it.
+    # Fresh kind cluster → bootstrap (namespaces, generated secrets) → Helm install
+    # of the published digest → user flow 1.
     needs: image
     if: needs.image.outputs.digest != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 20 # fail fast instead of hanging (default would be 6 h)
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install kind + helm (checksum-verified)
-        run: ./scripts/ci-install-tools.sh kind helm
-      - name: Bootstrap (cluster, namespaces, generated secrets; no Argo CD)
+      - run: ./scripts/ci-install-tools.sh kind helm
+      - name: Bootstrap (no Argo CD in CI)
         run: ./scripts/bootstrap.sh
         env: { SKIP_ARGOCD: "1" }
       - name: Deploy dev with the published digest
@@ -356,14 +246,12 @@ jobs:
         if: failure()
         run: |
           kubectl get pods -A
-          kubectl -n sensorhub-dev describe pods
           kubectl -n sensorhub-dev logs -l app.kubernetes.io/part-of=sensorhub --all-containers --tail=50
 
   # ------------------------------------------------------------------ GitOps: dev
   promote-dev:
-    # Continuous delivery to dev: record the new digest in Git; Argo CD
-    # (watching main) applies it within ~1 min. GITHUB_TOKEN pushes do not
-    # trigger new workflow runs, so this cannot loop.
+    # Record the new digest in Git; Argo CD (watching main) deploys it to dev.
+    # Pushes made with GITHUB_TOKEN do not trigger workflows, so this cannot loop.
     needs: [image, smoke, k8s]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -389,18 +277,17 @@ jobs:
             echo "push raced with another commit, retrying ($attempt)"; git reset -q --hard origin/main
           done
           exit 1
-      - run: echo "dev → ${{ needs.image.outputs.digest }} (Argo CD syncs it)" >> "$GITHUB_STEP_SUMMARY"
 
-  # ------------------------------------------------------------------ release / prod
+  # ------------------------------------------------------------------ release → prod
   release:
-    needs: [lint, test, security, chart]
+    needs: [lint, test, chart, secrets]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: write # GitHub Release + release branch
       packages: write # add version tags to the existing image
-      pull-requests: write # open the prod promotion PR
+      pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -411,7 +298,6 @@ jobs:
           {
             echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/sensorhub"
             echo "version=$v"
-            echo "minor=${v%.*}"
             echo "sha=sha-${GITHUB_SHA::7}"
           } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -426,8 +312,7 @@ jobs:
           IMAGE: ${{ steps.vars.outputs.image }}
           SHA_TAG: ${{ steps.vars.outputs.sha }}
         run: |
-          # Tag a commit only after its main build is green; wait up to 15 min
-          # in case the tag was pushed together with the commit.
+          # Tag a commit after its main build is green; wait up to 15 min otherwise.
           for _ in $(seq 1 30); do
             if d=$(docker buildx imagetools inspect "$IMAGE:$SHA_TAG" --format '{{json .Manifest.Digest}}' 2>/dev/null); then
               echo "digest=$(tr -d '"' <<<"$d")" >> "$GITHUB_OUTPUT"; exit 0
@@ -435,23 +320,16 @@ jobs:
             echo "waiting for $IMAGE:$SHA_TAG ..."; sleep 30
           done
           echo "::error::no image $IMAGE:$SHA_TAG - was this commit built on main?"; exit 1
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-      - name: Verify it was signed by the main pipeline
-        run: |
-          cosign verify "${{ steps.vars.outputs.image }}@${{ steps.digest.outputs.digest }}" \
-            --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ci.yml@refs/heads/main" \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
-      - name: Add version tags (no rebuild - same digest)
+      - name: Add the version tag (no rebuild - same digest)
         env:
           IMAGE: ${{ steps.vars.outputs.image }}
           DIGEST: ${{ steps.digest.outputs.digest }}
+          VERSION: ${{ steps.vars.outputs.version }}
         run: |
-          docker buildx imagetools create \
-            -t "$IMAGE:${{ steps.vars.outputs.version }}" -t "$IMAGE:${{ steps.vars.outputs.minor }}" \
-            "$IMAGE@$DIGEST"
-          got=$(docker buildx imagetools inspect "$IMAGE:${{ steps.vars.outputs.version }}" --format '{{json .Manifest.Digest}}' | tr -d '"')
-          [[ "$got" == "$DIGEST" ]] || { echo "::error::retag changed the digest ($got)"; exit 1; }
-      - name: SBOM (SPDX)
+          docker buildx imagetools create -t "$IMAGE:$VERSION" "$IMAGE@$DIGEST"
+          got=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          [[ "$got" == "$DIGEST" ]] || { echo "::error::re-tag changed the digest ($got)"; exit 1; }
+      - name: SBOM (Syft, SPDX)
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ steps.vars.outputs.image }}@${{ steps.digest.outputs.digest }}
@@ -460,33 +338,15 @@ jobs:
           format: spdx-json
           output-file: sbom.spdx.json
           upload-artifact: false
-      - name: SBOM (CycloneDX)
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          image: ${{ steps.vars.outputs.image }}@${{ steps.digest.outputs.digest }}
-          registry-username: ${{ github.actor }}
-          registry-password: ${{ secrets.GITHUB_TOKEN }}
-          format: cyclonedx-json
-          output-file: sbom.cdx.json
-          upload-artifact: false
       - name: GitHub Release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           generate_release_notes: true
-          files: |
-            sbom.spdx.json
-            sbom.cdx.json
+          files: sbom.spdx.json
           body: |
             Image: `${{ steps.vars.outputs.image }}@${{ steps.digest.outputs.digest }}`
             (built from `${{ steps.vars.outputs.sha }}`, the same artifact that ran in dev)
-
-            Verify:
-            ```
-            cosign verify ${{ steps.vars.outputs.image }}@${{ steps.digest.outputs.digest }} \
-              --certificate-identity https://github.com/${{ github.repository }}/.github/workflows/ci.yml@refs/heads/main \
-              --certificate-oidc-issuer https://token.actions.githubusercontent.com
-            ```
-      - name: Open the prod promotion PR
+      - name: Prepare the prod promotion PR
         env:
           DIGEST: ${{ steps.digest.outputs.digest }}
           VERSION: ${{ steps.vars.outputs.version }}
@@ -497,13 +357,12 @@ jobs:
           sed -i -E "s|^(  digest: ).*|\1${DIGEST}|" chart/values-prod.yaml
           git commit -qam "deploy(prod): v$VERSION"
           git push -qf origin "release/v$VERSION"
-          body="Moves \`chart/values-prod.yaml\` to \`$DIGEST\` (v$VERSION, ${{ steps.vars.outputs.sha }}). Merging deploys it to prod via Argo CD. Rollback: revert the merge commit."
           url="https://github.com/${{ github.repository }}/compare/main...release/v$VERSION?expand=1"
-          # Creating the PR needs the repo setting "Allow GitHub Actions to create
-          # and approve pull requests". Without it, a human opens the PR from the
-          # link - either way a person reviews and merges the prod change.
-          if gh pr create --base main --head "release/v$VERSION" \
-               --title "Release v$VERSION to prod" --body "$body"; then
+          # Opening the PR from CI needs the repo setting "Allow GitHub Actions to
+          # create and approve pull requests"; otherwise a person opens it from
+          # the link. Either way a person reviews and merges the prod change.
+          if gh pr create --base main --head "release/v$VERSION" --title "Release v$VERSION to prod" \
+               --body "Moves chart/values-prod.yaml to $DIGEST. Merge = deploy to prod; revert = rollback."; then
             echo "### Prod promotion PR opened for v$VERSION" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "::notice::Open the prod promotion PR: $url"

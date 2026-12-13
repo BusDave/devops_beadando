@@ -1,0 +1,5 @@
+apiVersion: v2
+name: sensorhub-observability
+description: Minimal monitoring for SensorHub - Prometheus (metrics, SLO rules, alerts) + Grafana (one dashboard)
+type: application
+version: 0.1.0

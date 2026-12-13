@@ -1,0 +1,8 @@
+prometheus:
+  image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+  retention: 2d # local demo; data lives in an emptyDir (lost on pod restart)
+grafana:
+  image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+  adminSecret: grafana-admin # created by scripts/bootstrap.sh (random password)
+# Namespaces whose pods are scraped (pods opt in with prometheus.io/scrape).
+scrapeNamespaces: [sensorhub-dev, sensorhub-prod]

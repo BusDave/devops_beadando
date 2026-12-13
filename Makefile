@@ -77,11 +77,24 @@ chart-check: ## Lint the Helm chart and schema-validate both environments
 	  helm template sensorhub chart -f chart/values-$$e.yaml -n sensorhub-$$e \
 	    | kubeconform -strict -summary -kubernetes-version 1.34.0 || exit 1; \
 	done
+	helm lint observability
+	helm template monitoring observability -n monitoring \
+	  | kubeconform -strict -summary -kubernetes-version 1.34.0
+	docker run --rm -v "$$PWD/observability/files:/w" -w /w --entrypoint promtool \
+	  prom/prometheus:v3.17.0 test rules rules-test.yml
 
 .PHONY: gitops-status
 gitops-status: ## Argo CD sync/health and the image each environment runs
 	@kubectl -n argocd get applications -o custom-columns='APP:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,REVISION:.status.sync.revision'
 	@for e in dev prod; do printf '%-5s ' $$e; kubectl -n sensorhub-$$e get deploy sensorhub-api -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'; done
+
+.PHONY: grafana
+grafana: ## Grafana dashboard on http://localhost:3000 (anonymous read-only)
+	kubectl -n monitoring port-forward svc/grafana 3000:3000
+
+.PHONY: prometheus
+prometheus: ## Prometheus UI (targets, rules, alerts) on http://localhost:9090
+	kubectl -n monitoring port-forward svc/prometheus 9090:9090
 
 .PHONY: argocd-ui
 argocd-ui: ## Argo CD UI on https://localhost:8443 (prints the admin password)

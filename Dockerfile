@@ -3,7 +3,7 @@
 # a single artifact to build, scan, sign and promote between environments.
 
 # Base images are pinned by digest (reproducible builds, no silent upstream
-# changes); Dependabot opens a PR when a new digest is published.
+# changes); bump them deliberately when a new base image is released.
 ARG PYTHON_IMAGE=python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 # ---- build stage: resolve the locked dependencies into a virtualenv ----------
@@ -26,15 +26,12 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # ---- runtime stage: no compiler, no uv, non-root ------------------------------
 FROM ${PYTHON_IMAGE} AS runtime
 ARG VERSION=dev
-ARG REVISION=unknown
 LABEL org.opencontainers.image.title="sensorhub" \
       org.opencontainers.image.description="IoT event broker with rule engine and reliable webhook delivery" \
       org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.licenses="MIT"
 # Security updates published after the base image was built (the base digest is
 # pinned, so without this, fixed OS CVEs would linger until the next bump).
-# hadolint ignore=DL3005
 RUN apt-get update \
  && apt-get -y upgrade --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*

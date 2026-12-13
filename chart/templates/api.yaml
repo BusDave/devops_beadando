@@ -25,6 +25,8 @@ spec:
     metadata:
       labels: {{- include "sensorhub.labels" (dict "ctx" . "name" "sensorhub-api" "component" "api") | nindent 8 }}
       annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
         # Config change → new pods (env vars are read only at start-up).
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
