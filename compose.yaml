@@ -1,0 +1,99 @@
+# Local development / demo environment.
+#   docker compose up --build            # db + migrations + api + worker + mock receiver
+#   docker compose --profile demo up     # ... plus the sensor simulator
+#
+# The credentials below are throw-away LOCAL DEVELOPMENT values, not real secrets.
+# Override them with a .env file (see .env.example) if you like.
+
+x-app: &app
+  build:
+    context: .
+    args:
+      VERSION: ${SENSORHUB_VERSION:-local}
+  image: sensorhub:local
+  restart: unless-stopped
+  environment: &app-env
+    SENSORHUB_DATABASE_URL: postgresql+psycopg://sensorhub:${POSTGRES_PASSWORD:-local-dev-db-password}@db:5432/sensorhub
+    SENSORHUB_ADMIN_TOKEN: ${SENSORHUB_ADMIN_TOKEN:-local-dev-admin-token}
+    SENSORHUB_ENVIRONMENT: local
+    SENSORHUB_LOG_LEVEL: ${SENSORHUB_LOG_LEVEL:-INFO}
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sensorhub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-db-password}
+      POSTGRES_DB: sensorhub
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sensorhub -d sensorhub"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "sensorhub.worker.main"]
+    ports:
+      - "127.0.0.1:9100:9100"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9100/healthz')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  mock-receiver:
+    <<: *app
+    command: ["uvicorn", "sensorhub.tools.mock_receiver:app", "--host", "0.0.0.0", "--port", "8080", "--no-access-log"]
+    environment:
+      MOCK_SIGNING_SECRET: ${DEMO_SIGNING_SECRET:-local-dev-signing-secret}
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  simulator:
+    <<: *app
+    profiles: ["demo"]
+    restart: "no"
+    command: ["python", "-m", "sensorhub.tools.simulator"]
+    environment:
+      SENSORHUB_API_URL: http://api:8000
+      SENSORHUB_ADMIN_TOKEN: ${SENSORHUB_ADMIN_TOKEN:-local-dev-admin-token}
+      SIM_TARGET_URL: http://mock-receiver:8080/hook
+      SIM_TARGET_SECRET: ${DEMO_SIGNING_SECRET:-local-dev-signing-secret}
+      SIM_DEVICES: "3"
+      SIM_INTERVAL_SECONDS: "2"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:

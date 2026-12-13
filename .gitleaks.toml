@@ -1,0 +1,14 @@
+# Secret scanning config (gitleaks). Extends the default rules and only
+# allow-lists the obviously fake values used by tests and the local dev stack.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake credentials for tests and local development"
+regexTarget = "match"
+regexes = [
+  '''test-signing-secret-[0-9]+''',
+  '''test-admin-token''',
+  '''local-dev-[a-z-]+''',
+  '''ci-only-password''',
+]
