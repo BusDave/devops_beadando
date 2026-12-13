@@ -3,4 +3,4 @@ config:
   environment: dev
   logLevel: DEBUG
 image:
-  digest: sha256:ffbbe6765cdfb3e89147b0ee3595fdbcfbbd7245f6d11a9db1856e01c8c80100
+  digest: sha256:be9407bc589be97fc840f21d451796c08453fa670ac6e341fff7993ea88063dc
