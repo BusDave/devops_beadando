@@ -44,6 +44,7 @@ jobs:
   # ------------------------------------------------------------------ quality
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10 # fail fast instead of hanging (default would be 6 h)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -59,6 +60,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # fail fast instead of hanging (default would be 6 h)
     services:
       postgres:
         image: postgres:17-alpine
@@ -103,6 +105,7 @@ jobs:
 
   chart:
     runs-on: ubuntu-latest
+    timeout-minutes: 10 # fail fast instead of hanging (default would be 6 h)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install helm + kubeconform (checksum-verified)
@@ -112,6 +115,7 @@ jobs:
   # ------------------------------------------------------------------ security
   security:
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # fail fast instead of hanging (default would be 6 h)
     permissions:
       contents: read
       security-events: write # upload SARIF to the Security tab
@@ -144,6 +148,7 @@ jobs:
   image:
     needs: [lint, test, security, chart]
     runs-on: ubuntu-latest
+    timeout-minutes: 30 # fail fast instead of hanging (default would be 6 h)
     permissions:
       contents: write # create the GitHub Release on tags
       packages: write # push to GHCR
@@ -307,6 +312,7 @@ jobs:
     # published (same digest), on PRs it builds from source.
     needs: image
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # fail fast instead of hanging (default would be 6 h)
     permissions:
       contents: read
       packages: read
@@ -342,6 +348,7 @@ jobs:
     needs: image
     if: needs.image.outputs.digest != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # fail fast instead of hanging (default would be 6 h)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install kind + helm (checksum-verified)
