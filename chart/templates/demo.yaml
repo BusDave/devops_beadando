@@ -1,0 +1,76 @@
+{{- if .Values.demo.enabled }}
+# Mock receiver: stand-in for an external webhook consumer (demo + failure
+# injection via POST /control). One replica: it keeps its state in memory.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-receiver
+  labels: {{- include "sensorhub.labels" (dict "ctx" . "name" "mock-receiver" "component" "demo") | nindent 4 }}
+spec:
+  selector: { app.kubernetes.io/name: mock-receiver, app.kubernetes.io/instance: {{ .Release.Name }} }
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mock-receiver
+  labels: {{- include "sensorhub.labels" (dict "ctx" . "name" "mock-receiver" "component" "demo") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: mock-receiver, app.kubernetes.io/instance: {{ .Release.Name }} }
+  template:
+    metadata:
+      labels: {{- include "sensorhub.labels" (dict "ctx" . "name" "mock-receiver" "component" "demo") | nindent 8 }}
+    spec:
+      {{- include "sensorhub.podSecurity" . | nindent 6 }}
+      containers:
+        - name: mock-receiver
+          image: {{ include "sensorhub.image" . }}
+          command: ["uvicorn", "sensorhub.tools.mock_receiver:app", "--host", "0.0.0.0",
+                    "--port", "8080", "--no-access-log"]
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - name: MOCK_SIGNING_SECRET
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: demo-signing-secret } }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+          resources:
+            requests: { cpu: 10m, memory: 48Mi }
+            limits: { memory: 128Mi }
+          {{- include "sensorhub.containerSecurity" . | nindent 10 }}
+---
+# Simulator: synthetic greenhouse traffic for dashboards and SLOs.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sensorhub-simulator
+  labels: {{- include "sensorhub.labels" (dict "ctx" . "name" "sensorhub-simulator" "component" "demo") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: sensorhub-simulator, app.kubernetes.io/instance: {{ .Release.Name }} }
+  template:
+    metadata:
+      labels: {{- include "sensorhub.labels" (dict "ctx" . "name" "sensorhub-simulator" "component" "demo") | nindent 8 }}
+    spec:
+      {{- include "sensorhub.podSecurity" . | nindent 6 }}
+      containers:
+        - name: simulator
+          image: {{ include "sensorhub.image" . }}
+          command: ["python", "-m", "sensorhub.tools.simulator"]
+          env:
+            - { name: SENSORHUB_API_URL, value: "http://sensorhub-api" }
+            - { name: SIM_TARGET_URL, value: "http://mock-receiver:8080/hook" }
+            - { name: SIM_DEVICES, value: {{ .Values.demo.simulator.devices | quote }} }
+            - { name: SIM_INTERVAL_SECONDS, value: {{ .Values.demo.simulator.intervalSeconds | quote }} }
+            {{- include "sensorhub.adminTokenEnv" . | nindent 12 }}
+            - name: SIM_TARGET_SECRET
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: demo-signing-secret } }
+          resources:
+            requests: { cpu: 10m, memory: 48Mi }
+            limits: { memory: 128Mi }
+          {{- include "sensorhub.containerSecurity" . | nindent 10 }}
+{{- end }}

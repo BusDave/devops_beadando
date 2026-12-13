@@ -75,7 +75,7 @@ maga a workflow (OIDC token), a tanúsítvány rövid életű, az aláírás a n
 | Registry push jog | `GITHUB_TOKEN` – futásonként kiadott, rövid életű | a GitHub adja, nincs tárolva |
 | Image-aláírás | nincs kulcs (keyless OIDC) | – |
 | Admin token, DB jelszó (helyi) | `compose.yaml` alapértékek, nyilvánvalóan hamis `local-dev-*` | `.env`-vel felülírható, a `.env` gitignore-olt |
-| Admin token, DB jelszó (k8s) | titkosítva a Gitben (SOPS/Sealed Secrets) | *3. fázis* |
+| Admin token, DB jelszó (k8s) | sehol a Gitben: klaszterenként véletlenszerűen generálva | `scripts/bootstrap.sh` → Kubernetes Secret, a chart csak a nevére hivatkozik (ADR 0005) |
 | Eszközkulcsok | csak SHA-256 hash az adatbázisban | egyszer jelenik meg létrehozáskor |
 | Célpont aláíró titkok | adatbázisban (az aláíráshoz kell az eredeti) | egyszer jelenik meg létrehozáskor |
 

@@ -6,4 +6,5 @@
 | [0002](0002-postgres-as-queue.md) | Feladatsor PostgreSQL-ben (SKIP LOCKED + lease) |
 | [0003](0003-rule-language.md) | Saját, biztonságos szabálynyelv |
 | [0004](0004-supply-chain.md) | Ellátási lánc: GHCR, Trivy-kapu, Syft SBOM, keyless cosign |
-| 0005 | Expand/contract migrációk, visszaállítás – *4. fázis* |
+| [0005](0005-kubernetes-kind-helm.md) | Kubernetes: kind + Helm, values környezetenként, titkok a Giten kívül |
+| 0006 | Expand/contract migrációk, visszaállítás – *4. fázis* |

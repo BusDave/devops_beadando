@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sensorhub-config
+  labels: {{- include "sensorhub.labels" (dict "ctx" . "name" "sensorhub" "component" "config") | nindent 4 }}
+data:
+  SENSORHUB_ENVIRONMENT: {{ .Values.config.environment | quote }}
+  SENSORHUB_LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  SENSORHUB_WORKER_CONCURRENCY: {{ .Values.config.workerConcurrency | quote }}
+  SENSORHUB_DELIVERY_MAX_ATTEMPTS: {{ .Values.config.deliveryMaxAttempts | quote }}

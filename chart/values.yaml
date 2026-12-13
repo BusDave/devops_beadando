@@ -1,0 +1,49 @@
+# Defaults shared by every environment. values-dev.yaml / values-prod.yaml
+# override only what differs.
+
+image:
+  repository: ghcr.io/busdave/sensorhub
+  # The exact artifact to run. CI publishes it; promotion = copying this digest
+  # from values-dev.yaml to values-prod.yaml (no rebuild between environments).
+  digest: ""
+  tag: main # used only when digest is empty (local experiments)
+
+# Created by scripts/bootstrap.sh with random values - never stored in Git.
+# Keys: admin-token, postgres-password, demo-signing-secret
+existingSecret: sensorhub-secrets
+
+config:
+  environment: base
+  logLevel: INFO
+  workerConcurrency: 4
+  deliveryMaxAttempts: 6
+
+api:
+  replicas: 1
+  resources:
+    requests: { cpu: 50m, memory: 96Mi }
+    limits: { memory: 256Mi }
+
+worker:
+  replicas: 1
+  resources:
+    requests: { cpu: 50m, memory: 96Mi }
+    limits: { memory: 256Mi }
+
+postgres:
+  image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+  storage: 1Gi
+  resources:
+    requests: { cpu: 50m, memory: 96Mi }
+    limits: { memory: 256Mi }
+
+# Keep at least one API/worker pod during voluntary disruptions (needs >= 2 replicas).
+pdb:
+  enabled: false
+
+# Mock receiver (stand-in for an external webhook consumer) + traffic simulator.
+demo:
+  enabled: true
+  simulator:
+    devices: 3
+    intervalSeconds: 5

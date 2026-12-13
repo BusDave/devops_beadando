@@ -57,3 +57,32 @@ logs: ## Follow the logs of all services
 .PHONY: smoke
 smoke: ## Smoke-test a running stack (API_URL / TOKEN can be overridden)
 	./scripts/smoke-test.sh $(API) $(TOKEN)
+
+# ---------------------------------------------------------------- kubernetes (kind + Helm)
+ENV ?= dev
+
+.PHONY: cluster-up
+cluster-up: ## Create the kind cluster, namespaces and random per-env secrets
+	./scripts/bootstrap.sh
+
+.PHONY: cluster-down
+cluster-down: ## Delete the kind cluster
+	kind delete cluster --name sensorhub
+
+.PHONY: chart-check
+chart-check: ## Lint the Helm chart and schema-validate both environments
+	helm lint chart -f chart/values-dev.yaml
+	helm lint chart -f chart/values-prod.yaml
+	for e in dev prod; do \
+	  helm template sensorhub chart -f chart/values-$$e.yaml -n sensorhub-$$e \
+	    | kubeconform -strict -summary -kubernetes-version 1.34.0 || exit 1; \
+	done
+
+.PHONY: deploy
+deploy: ## helm upgrade --install ENV=dev|prod (Argo CD automates this in phase 4)
+	helm upgrade --install sensorhub chart -n sensorhub-$(ENV) \
+	  -f chart/values-$(ENV).yaml --wait --timeout 5m
+
+.PHONY: k8s-smoke
+k8s-smoke: ## Smoke-test ENV=dev|prod through port-forwards
+	./scripts/k8s-smoke.sh $(ENV)

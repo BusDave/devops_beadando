@@ -1,0 +1,6 @@
+# dev: follows the newest image built from main, debug logging.
+config:
+  environment: dev
+  logLevel: DEBUG
+image:
+  digest: sha256:14eaa68e1fff28fa08b52036b5184ae81bd64029b7799d715e70e1835e2a1587

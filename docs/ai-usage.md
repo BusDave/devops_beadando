@@ -28,5 +28,15 @@ mit fogadtam el, mit ellenőriztem és mit javítottam.
 | Image-sérülékenységek | az első Trivy-futás 19 csomagban talált javítható HIGH hibát; a táblázatos kimenet levágása miatt elsőre csak a Python-csomagok látszottak | JSON-kimenettel teljes lista; a hibák a `pip` vendorolt csomagjaiból és a bookworm alapból jöttek → trixie, pip törlése, biztonsági frissítések → 0 |
 | Trivy GitHub Action | harmadik féltől származó Action helyett a hivatalos konténer-image digestre pinelve | kisebb ellátásilánc-kockázat |
 
+## 3. fázis – ellenőrzés és javítások
+
+| Téma | Mi történt | Döntés |
+|---|---|---|
+| Túltervezés | az AI a kurzustól eltérő eszközöket javasolt (k3d, Kustomize, Sealed Secrets); a korábbi challenge-ekkel összevetve túl sok új eszköz lett volna | visszaváltottam a kurzus eszközeire (kind, Helm), a titkokat egyszerűbben, generálva kezelem (ADR 0005) |
+| Indulási összeomlás | a Kubernetes service-link env-változói (`SENSORHUB_WORKER_METRICS_PORT=tcp://…`) ütköztek az app `SENSORHUB_*` beállításaival | `enableServiceLinks: false` minden podon |
+| 29 percig lógó migráció | a Postgres-pod újraindulásakor a kapcsolódás egy megszűnt pod felé lógott, a psycopgnak nincs alap timeoutja | `connect_timeout=5` + TCP keepalive minden DB-kapcsolaton |
+| Elérhetetlen ingress | az AI a k3s ServiceLB-t memóriaspórolás miatt kikapcsolta, de pont ezen át érhető el az ingress | ez is szerepet játszott a k3d elhagyásában; port-forward ingress helyett |
+| Visszaállítás migrációval | a régi verzió `alembic upgrade head`-je elhasalna egy újabb sémán | `sensorhub.migrate`: ilyenkor kihagyja a migrációt; két integrációs teszt védi |
+
 ## Amit tudatosan nem vettem át
 - *(a további fázisokban bővül)*

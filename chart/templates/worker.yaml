@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: sensorhub-worker-metrics
+  labels: {{- include "sensorhub.labels" (dict "ctx" . "name" "sensorhub-worker" "component" "worker") | nindent 4 }}
+spec:
+  selector: { app.kubernetes.io/name: sensorhub-worker, app.kubernetes.io/instance: {{ .Release.Name }} }
+  ports:
+    - { name: metrics, port: 9100, targetPort: metrics }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sensorhub-worker
+  labels: {{- include "sensorhub.labels" (dict "ctx" . "name" "sensorhub-worker" "component" "worker") | nindent 4 }}
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels: { app.kubernetes.io/name: sensorhub-worker, app.kubernetes.io/instance: {{ .Release.Name }} }
+  template:
+    metadata:
+      labels: {{- include "sensorhub.labels" (dict "ctx" . "name" "sensorhub-worker" "component" "worker") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      # SIGTERM → in-flight deliveries finish; leases cover a hard kill.
+      terminationGracePeriodSeconds: 30
+      {{- include "sensorhub.podSecurity" . | nindent 6 }}
+      containers:
+        - name: worker
+          image: {{ include "sensorhub.image" . }}
+          command: ["python", "-m", "sensorhub.worker.main"]
+          ports:
+            - { name: metrics, containerPort: 9100 }
+          envFrom:
+            - configMapRef: { name: sensorhub-config }
+          env:
+            {{- include "sensorhub.dbEnv" . | nindent 12 }}
+            {{- include "sensorhub.adminTokenEnv" . | nindent 12 }}
+          livenessProbe:
+            httpGet: { path: /healthz, port: metrics }
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          {{- include "sensorhub.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }

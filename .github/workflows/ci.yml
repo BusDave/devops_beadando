@@ -1,8 +1,9 @@
 # CI/CD pipeline
 #
 #   lint ─┐
-#   test ─┼─▶ image (build → Trivy gate → push → SBOM → sign → verify) ─▶ smoke
-#   security (gitleaks + dependency scan) ─┘
+#   test ─┼─▶ image (build → Trivy gate → push → SBOM → sign → verify) ─┬▶ smoke (compose)
+#   security (gitleaks + dependency scan) ─┘                           └▶ k8s (kind + Helm)
+#   chart (helm lint + kubeconform)
 #
 # Pull requests: everything runs, but nothing is pushed or signed.
 # main:          the image is pushed as :main and :sha-<short>.
@@ -32,6 +33,12 @@ env:
   TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
   HADOLINT_IMAGE: hadolint/hadolint:v2.16.1-debian@sha256:951bcea0b2477d88ccee6bb87c5b089a2f7820e47a0690ad57ba3e1595124d90
   GITLEAKS_VERSION: "8.30.1"
+  HELM_VERSION: "4.3.3"
+  HELM_SHA256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+  KUBECONFORM_VERSION: "0.8.0"
+  KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+  KIND_VERSION: "0.33.0"
+  KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
 
 jobs:
   # ------------------------------------------------------------------ quality
@@ -94,6 +101,14 @@ jobs:
           name: test-reports
           path: reports/
 
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install helm + kubeconform (checksum-verified)
+        run: ./scripts/ci-install-tools.sh helm kubeconform
+      - run: make chart-check
+
   # ------------------------------------------------------------------ security
   security:
     runs-on: ubuntu-latest
@@ -127,7 +142,7 @@ jobs:
 
   # ------------------------------------------------------------------ artifact
   image:
-    needs: [lint, test, security]
+    needs: [lint, test, security, chart]
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the GitHub Release on tags
@@ -318,3 +333,29 @@ jobs:
         run: docker compose logs
       - if: always()
         run: docker compose down -v
+
+  # ------------------------------------------------------------------ k8s
+  k8s:
+    # Clean-room proof of the Kubernetes deployment: fresh kind cluster,
+    # bootstrap (namespaces + generated secrets), Helm install of the exact
+    # digest just published, then user flow 1 against it.
+    needs: image
+    if: needs.image.outputs.digest != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install kind + helm (checksum-verified)
+        run: ./scripts/ci-install-tools.sh kind helm
+      - run: ./scripts/bootstrap.sh
+      - name: Deploy dev with the published digest
+        run: |
+          helm upgrade --install sensorhub chart -n sensorhub-dev \
+            -f chart/values-dev.yaml --set image.digest=${{ needs.image.outputs.digest }} \
+            --wait --timeout 5m
+      - run: ./scripts/k8s-smoke.sh dev
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl get pods -A
+          kubectl -n sensorhub-dev describe pods
+          kubectl -n sensorhub-dev logs -l app.kubernetes.io/part-of=sensorhub --all-containers --tail=50

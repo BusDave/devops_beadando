@@ -1,0 +1,66 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: sensorhub-api
+  labels: {{- include "sensorhub.labels" (dict "ctx" . "name" "sensorhub-api" "component" "api") | nindent 4 }}
+spec:
+  selector: { app.kubernetes.io/name: sensorhub-api, app.kubernetes.io/instance: {{ .Release.Name }} }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sensorhub-api
+  labels: {{- include "sensorhub.labels" (dict "ctx" . "name" "sensorhub-api" "component" "api") | nindent 4 }}
+spec:
+  replicas: {{ .Values.api.replicas }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } # zero-downtime rollout
+  selector:
+    matchLabels: { app.kubernetes.io/name: sensorhub-api, app.kubernetes.io/instance: {{ .Release.Name }} }
+  template:
+    metadata:
+      labels: {{- include "sensorhub.labels" (dict "ctx" . "name" "sensorhub-api" "component" "api") | nindent 8 }}
+      annotations:
+        # Config change → new pods (env vars are read only at start-up).
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      {{- include "sensorhub.podSecurity" . | nindent 6 }}
+      initContainers:
+        # Rollback-safe migration (src/sensorhub/migrate.py); concurrent runs
+        # from several replicas are serialised by an advisory lock.
+        - name: migrate
+          image: {{ include "sensorhub.image" . }}
+          command: ["python", "-m", "sensorhub.migrate"]
+          env: {{- include "sensorhub.dbEnv" . | nindent 12 }}
+          resources: {{- toYaml .Values.api.resources | nindent 12 }}
+          {{- include "sensorhub.containerSecurity" . | nindent 10 }}
+      containers:
+        - name: api
+          image: {{ include "sensorhub.image" . }}
+          ports:
+            - { name: http, containerPort: 8000 }
+          envFrom:
+            - configMapRef: { name: sensorhub-config }
+          env:
+            {{- include "sensorhub.dbEnv" . | nindent 12 }}
+            {{- include "sensorhub.adminTokenEnv" . | nindent 12 }}
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+          resources: {{- toYaml .Values.api.resources | nindent 12 }}
+          {{- include "sensorhub.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }
