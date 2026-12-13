@@ -21,7 +21,7 @@ Egy hibás visszaállítás az adatbázist változatlanul hagyja (próbán ellen
 
 ## Teljes környezet elvesztése (próba: 2026-12-13)
 ```bash
-kind delete cluster --name sensorhub    # a hiba szimulálása: minden elveszik
+make cluster-down                       # a hiba szimulálása: minden elveszik
 make cluster-up                         # OpenTofu + bootstrap + Argo CD
 make gitops-status                      # mindhárom alkalmazás Synced/Healthy?
 make restore ENV=prod FILE=backups/prod-<idő>.dump

@@ -5,7 +5,7 @@ Az Argo CD 60 mp-enként (és minden élő változásra) összeveti és alkalmaz
 
 ## Dev – automatikus
 1. PR → merge a `main`-be.
-2. CI: tesztek → image → Trivy → push → aláírás → smoke (compose) → k8s (kind).
+2. CI: tesztek → image → Trivy → push → smoke (compose) → k8s (kind).
 3. `promote-dev`: commit `deploy(dev): sha-xxxxxxx` → `chart/values-dev.yaml` új digest.
 4. Argo CD ≤ 60 mp-en belül szinkronizál. Ellenőrzés:
    ```bash
