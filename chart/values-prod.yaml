@@ -15,4 +15,4 @@ demo:
   simulator:
     intervalSeconds: 2
 image:
-  digest: sha256:5935588d04318772a4d911be7155f78d7226bb676d6229cb45b0423ce0ad2b5f
+  digest: sha256:68a8ca4bb62b71b7bc17a7606a7435c79ba0e7363e466099f9544b3acca69c0a
