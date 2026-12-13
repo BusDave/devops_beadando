@@ -60,8 +60,11 @@ EVENT_ID=$(curl -fsS -X POST "$API/api/v1/events" -H "x-device-key: $DEVICE_KEY"
 step "waiting for the delivery (max ${TIMEOUT_SECONDS}s)"
 STATUS=none
 for _ in $(seq 1 "$TIMEOUT_SECONDS"); do
-  STATUS=$(api GET "/api/v1/deliveries?event_id=$EVENT_ID" \
-    | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[0]['status'] if d else 'none')")
+  # Other rules (e.g. demo ones) may match too: look at this run's own target.
+  STATUS=$(api GET "/api/v1/deliveries?event_id=$EVENT_ID" | python3 -c "
+import json, sys
+d = [x for x in json.load(sys.stdin) if x['target_id'] == '$TARGET_ID']
+print(d[0]['status'] if d else 'none')")
   [[ "$STATUS" == "succeeded" || "$STATUS" == "dead" ]] && break
   sleep 1
 done

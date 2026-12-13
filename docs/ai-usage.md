@@ -54,6 +54,15 @@ mit fogadtam el, mit ellenőriztem és mit javítottam.
 | Üres SLI hiba nélkül | élő ellenőrzéskor a rendelkezésre állási SLI *üres* volt, mert 5xx híján a hibás kérések idősora nem létezik | `or … * 0` a szabályban + promtool teszt, ami hibamentes forgalomra 100 %-ot vár |
 | Grafana OOM | 256 MiB-os limitnél induláskor OOMKilled (3 újraindulás) | 512 MiB limit; mérés alapján |
 
+## 6. fázis – a helyreállítási próbán talált hibák
+
+| Hiba | Hogyan derült ki | Javítás |
+|---|---|---|
+| A mentés ellenőrzése és a visszaállítás `kubectl exec` stdinen át elakadt, majd csonka fájlt kapott | a próbán: `pg_restore: could not read from input file` | `kubectl cp` + méretellenőrzés |
+| Futó app mellett a `pg_restore --clean` holtpontra jutott | a próbán: `deadlock detected` (a `--single-transaction` miatt az adat nem sérült) | karbantartási ablak: Argo auto-sync szünet, API/worker 0 replika |
+| A smoke teszt egy másik (demo) szabály kézbesítését nézte | visszaállítás után a teszt hamisan elbukott | a teszt a saját céljának kézbesítését vizsgálja |
+| Visszaállított demo cél régi aláíró titokkal | `401 invalid signature`, dead kézbesítések | runbook-lépés; replay-jel mind kézbesült |
+
 ## Visszamenőleges egyszerűsítés
 
 Az 5. fázis közben átnéztem az egész projektet, és kivettem, amit a feladat nem kér:

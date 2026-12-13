@@ -25,6 +25,8 @@ sbom*.json
 reports/
 backups/
 infra/.terraform/
+# kubeconfig written by the kind provider (contains the cluster admin key)
+infra/*-config
 *.tfstate
 *.tfstate.*
 

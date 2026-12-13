@@ -139,4 +139,4 @@ compose.yaml      helyi környezet · Dockerfile: egy image, több szerep
 - [x] 3. fázis – Kubernetes (kind), Helm chart dev/prod, titokkezelés ([ADR 0005](docs/adr/0005-kubernetes-kind-helm.md))
 - [x] 4. fázis – Argo CD GitOps, verzióváltás és rollback ([runbook](docs/runbooks/release-and-rollback.md))
 - [x] 5. fázis – Prometheus, Grafana dashboard, SLO-k, riasztások ([részletek](docs/observability.md))
-- [ ] 6. fázis – backup/restore és hibainjektálási próbák, runbookok
+- [x] 6. fázis – mentés/visszaállítás, helyreállítási próba ([runbook](docs/runbooks/recovery.md)), IaC: OpenTofu (`infra/`)
