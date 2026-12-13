@@ -8,7 +8,7 @@ kell, egy 8 GB RAM-os laptopon is futtatható módon. A kurzus (c3, c4) kind-ot,
 Argo CD-t használt.
 
 ## Döntések
-- **kind** (`kind.yaml`, digestre pinelt node image): a kurzus eszköze. Mérve: egy node,
+- **kind** (OpenTofu hozza létre: `infra/main.tf`, digestre pinelt node image): a kurzus eszköze. Mérve: egy node,
   mindkét környezet futó alkalmazással **~1,2 GB** RAM.
   *Kipróbált és elvetett:* k3d – kisebb lett volna, de új eszköz, és a k3s ServiceLB
   kikapcsolása miatt az ingress elérhetetlen lett; a kurzus eszközénél maradtunk.

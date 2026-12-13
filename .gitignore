@@ -24,6 +24,9 @@ age.agekey
 sbom*.json
 reports/
 backups/
+infra/.terraform/
+*.tfstate
+*.tfstate.*
 
 # OS / editors
 .DS_Store

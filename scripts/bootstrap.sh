@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Prepare a local Kubernetes environment from nothing. Idempotent.
-#   1. kind cluster from kind.yaml
+# Configure the cluster created by OpenTofu (infra/, `make cluster-up`). Idempotent.
+#   1. check that the kind cluster exists
 #   2. namespaces sensorhub-dev / sensorhub-prod ("restricted" Pod Security)
 #   3. per-environment secrets with RANDOM values, created only if missing
 #   4. Argo CD (pinned, checksum-verified) + the SensorHub AppProject and
@@ -16,13 +16,9 @@ cd "$(dirname "$0")/.."
 CLUSTER=sensorhub
 step() { printf '\033[36m==>\033[0m %s\n' "$*"; }
 
-if kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
-  step "kind cluster '$CLUSTER' already exists"
-else
-  step "creating kind cluster '$CLUSTER'"
-  kind create cluster --config kind.yaml --wait 120s
-fi
-kubectl config use-context "kind-$CLUSTER" >/dev/null
+kubectl config use-context "kind-$CLUSTER" >/dev/null 2>&1 \
+  || { echo "no cluster '$CLUSTER' - create it first: tofu -chdir=infra apply" >&2; exit 1; }
+step "cluster '$CLUSTER'"
 
 for env in dev prod; do
   ns="sensorhub-$env"

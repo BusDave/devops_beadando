@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install pinned CLI tools on a Linux CI runner, verifying SHA-256 checksums.
 # Versions/checksums come from the workflow env (single place to bump).
-#   scripts/ci-install-tools.sh helm kubeconform kind
+#   scripts/ci-install-tools.sh helm kubeconform
 set -euo pipefail
 dest=/usr/local/bin
 tmp="$(mktemp -d)"
@@ -19,9 +19,6 @@ for tool in "$@"; do
       curl -fsSLO "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/$f"
       verify "$f" "$KUBECONFORM_SHA256"
       tar xzf "$f" kubeconform && sudo install kubeconform "$dest/kubeconform" ;;
-    kind)
-      curl -fsSLo kind "https://github.com/kubernetes-sigs/kind/releases/download/v${KIND_VERSION}/kind-linux-amd64"
-      verify kind "$KIND_SHA256" && sudo install kind "$dest/kind" ;;
     *) echo "unknown tool $tool" >&2; exit 1 ;;
   esac
   echo "installed $tool"

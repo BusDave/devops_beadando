@@ -62,12 +62,14 @@ smoke: ## Smoke-test a running stack (API_URL / TOKEN can be overridden)
 ENV ?= dev
 
 .PHONY: cluster-up
-cluster-up: ## kind cluster + namespaces + random secrets + Argo CD + Applications
+cluster-up: ## OpenTofu: kind cluster; then namespaces, random secrets, Argo CD + Applications
+	tofu -chdir=infra init -input=false
+	tofu -chdir=infra apply -input=false -auto-approve
 	./scripts/bootstrap.sh
 
 .PHONY: cluster-down
-cluster-down: ## Delete the kind cluster
-	kind delete cluster --name sensorhub
+cluster-down: ## Destroy the cluster (OpenTofu)
+	tofu -chdir=infra destroy -input=false -auto-approve
 
 .PHONY: chart-check
 chart-check: ## Lint the Helm chart and schema-validate both environments
@@ -87,6 +89,14 @@ chart-check: ## Lint the Helm chart and schema-validate both environments
 gitops-status: ## Argo CD sync/health and the image each environment runs
 	@kubectl -n argocd get applications -o custom-columns='APP:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,REVISION:.status.sync.revision'
 	@for e in dev prod; do printf '%-5s ' $$e; kubectl -n sensorhub-$$e get deploy sensorhub-api -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'; done
+
+.PHONY: backup
+backup: ## pg_dump of ENV=dev|prod into backups/
+	./scripts/db.sh backup $(ENV)
+
+.PHONY: restore
+restore: ## Restore ENV=dev|prod from FILE=backups/<file>.dump
+	./scripts/db.sh restore $(ENV) $(FILE)
 
 .PHONY: grafana
 grafana: ## Grafana dashboard on http://localhost:3000 (anonymous read-only)

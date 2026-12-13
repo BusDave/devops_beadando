@@ -41,10 +41,10 @@ A `compose.yaml`-ban lévő jelszavak/tokenek **csak helyi fejlesztői értékek
 
 ## Kubernetes + GitOps (kind, Helm, Argo CD)
 
-Előfeltétel: `kind`, `helm`, `kubectl` (macOS: `brew install kind helm`).
+Előfeltétel: Docker, `opentofu`, `helm`, `kubectl` (macOS: `brew install opentofu helm kubectl`).
 
 ```bash
-make cluster-up            # kind + namespace-ek + generált titkok + Argo CD + Applications
+make cluster-up            # OpenTofu: kind klaszter; majd namespace-ek, generált titkok, Argo CD
 make gitops-status         # mindkét környezet Synced/Healthy? melyik image fut?
 make k8s-smoke ENV=prod    # 1. folyamat port-forwardon keresztül
 make grafana               # dashboard: http://localhost:3000 (SLO-k, verzió, sor)
@@ -125,7 +125,8 @@ migrations/       Alembic migrációk (upgrade + downgrade)
 tests/            unit · integration · e2e felhasználói folyamatok
 scripts/          bootstrap.sh (klaszter + titkok) · smoke-test.sh · k8s-smoke.sh
 docs/             architektúra, ADR-ek, folyamatok, AI-használat
-chart/            Helm chart + values-dev.yaml / values-prod.yaml · kind.yaml: klaszter
+chart/            Helm chart + values-dev.yaml / values-prod.yaml
+infra/            OpenTofu: a kind klaszter (IaC)
 gitops/           Argo CD AppProject + Applications (dev, prod, monitoring)
 observability/    Prometheus (SLO-szabályok, riasztások + teszt) és Grafana dashboard
 compose.yaml      helyi környezet · Dockerfile: egy image, több szerep

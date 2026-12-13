@@ -37,8 +37,7 @@ env:
   HELM_SHA256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
   KUBECONFORM_VERSION: "0.8.0"
   KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
-  KIND_VERSION: "0.33.0"
-  KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+  TOFU_VERSION: "1.13.11"
 
 jobs:
   # ------------------------------------------------------------------ checks
@@ -224,15 +223,22 @@ jobs:
         run: docker compose down -v
 
   k8s:
-    # Fresh kind cluster → bootstrap (namespaces, generated secrets) → Helm install
-    # of the published digest → user flow 1.
+    # Fresh cluster from infra/ (OpenTofu, same as locally) → bootstrap (namespaces,
+    # generated secrets) → Helm install of the published digest → user flow 1.
     needs: image
     if: needs.image.outputs.digest != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: ./scripts/ci-install-tools.sh kind helm
+      - run: ./scripts/ci-install-tools.sh helm
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with: { tofu_version: "${{ env.TOFU_VERSION }}", tofu_wrapper: false }
+      - name: Cluster (OpenTofu)
+        run: |
+          tofu -chdir=infra init -input=false
+          tofu fmt -check -recursive infra
+          tofu -chdir=infra apply -input=false -auto-approve
       - name: Bootstrap (no Argo CD in CI)
         run: ./scripts/bootstrap.sh
         env: { SKIP_ARGOCD: "1" }
