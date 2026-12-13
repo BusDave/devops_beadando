@@ -18,5 +18,5 @@ amiben az alkalmazás gyorsan, jól tesztelhetően elkészül.
 - Külön image szerepenként: több build/scan/aláírás, verzió-elcsúszás veszélye, nincs valódi előny.
 
 ## Következmények
-- A runtime image ~240 MB (python:slim alap). Elfogadható; a 2. fázisban digestre pinelve.
+- A runtime image ~240 MB (python:slim alap). Elfogadható; az alap image digestre pinelve.
 - A mock fogadó és a szimulátor benne van a prod image-ben (kicsik); prod-ban nem futnak.

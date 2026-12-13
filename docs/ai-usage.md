@@ -1,8 +1,7 @@
 # AI-támogatott munkafolyamat
 
 Eszköz: Claude Code (Anthropic) a terminálban, a repository-n dolgozva.
-Ez a dokumentum folyamatosan bővül; minden fázisnál rögzítem, mit javasolt az AI,
-mit fogadtam el, mit ellenőriztem és mit javítottam.
+Fázisonként leírom, mit javasolt az AI, mit fogadtam el, mit ellenőriztem és mit javítottam.
 
 ## Munkamód
 - Az AI javaslatokat tett (nyelv, téma, architektúra), a döntéseket én hoztam meg
@@ -50,7 +49,7 @@ mit fogadtam el, mit ellenőriztem és mit javítottam.
 
 | Téma | Mi történt | Döntés |
 |---|---|---|
-| Terjedelem | a kért minimumra szűkítettem: Prometheus + egy Grafana dashboard; Loki, Alertmanager, Tempo nincs | naplók: JSON + `kubectl logs \| jq` (docs/observability.md) |
+| Terjedelem | a kért minimumra szűkítettem: Prometheus + egy Grafana dashboard; Loki, Alertmanager, Tempo nincs. A CI-ból is kivettem, amit a feladat nem kér (pl. image-aláírás, Dependabot) | naplók: JSON + `kubectl logs \| jq` (docs/observability.md) |
 | Üres SLI hiba nélkül | élő ellenőrzéskor a rendelkezésre állási SLI *üres* volt, mert 5xx híján a hibás kérések idősora nem létezik | `or … * 0` a szabályban + promtool teszt, ami hibamentes forgalomra 100 %-ot vár |
 | Grafana OOM | 256 MiB-os limitnél induláskor OOMKilled (3 újraindulás) | 512 MiB limit; mérés alapján |
 
@@ -71,13 +70,3 @@ AI parancslánca a gitleaks figyelmeztetése ellenére commitolta és pusholta. 
 force-pusholva (az én jóváhagyásommal), `infra/*-config` és `*.tfstate` gitignore-ba, a klaszter
 újraépítve (új kulcs), adatok mentésből visszaállítva. Tanulság: a titokkeresés eredménye
 *megállítja* a commitot (`gitleaks … && git commit`), nem csak figyelmeztet.
-
-## Visszamenőleges egyszerűsítés
-
-Az 5. fázis közben átnéztem az egész projektet, és kivettem, amit a feladat nem kér:
-image-aláírás és attestation (cosign), BuildKit provenance, második SBOM-formátum (CycloneDX),
-SARIF-feltöltés, hadolint, Dependabot, NetworkPolicy. A CI így rövidebb és könnyebben
-megvédhető; a pontozás minden elemét (teszt, scan, SBOM, titokkezelés) továbbra is lefedi.
-
-## Amit tudatosan nem vettem át
-- *(a további fázisokban bővül)*

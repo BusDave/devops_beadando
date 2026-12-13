@@ -68,7 +68,9 @@ naplója: státuszkód, hiba, időtartam, worker).
 - **Ismert korlát**: a célpont URL-t az admin adja meg, így elvben belső címre is mutathat (SSRF).
   Egy operátoros rendszerben elfogadott; több bérlős változatban allowlist kellene.
 
-## Megfigyelhetőség (alapok – részletek az 5. fázisban)
+## Megfigyelhetőség
+
+SLO-k, riasztások, dashboard: [observability.md](observability.md).
 
 - Metrikák: HTTP kérésszám/késleltetés route szerint, elfogadott/elutasított események,
   szabálytalálatok (fired / suppressed), kézbesítési próbák eredmény szerint,
