@@ -1,0 +1,22 @@
+# Least privilege for the SensorHub applications: only this Git repository,
+# only the two SensorHub namespaces, only the resource kinds the chart renders.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: sensorhub
+  namespace: argocd
+spec:
+  description: SensorHub dev and prod
+  sourceRepos:
+    - https://github.com/BusDave/devops_beadando.git
+  destinations:
+    - { namespace: sensorhub-dev, server: https://kubernetes.default.svc }
+    - { namespace: sensorhub-prod, server: https://kubernetes.default.svc }
+  clusterResourceWhitelist: [] # nothing cluster-scoped
+  namespaceResourceWhitelist:
+    - { group: "", kind: Service }
+    - { group: "", kind: ConfigMap }
+    - { group: apps, kind: Deployment }
+    - { group: apps, kind: StatefulSet }
+    - { group: networking.k8s.io, kind: NetworkPolicy }
+    - { group: policy, kind: PodDisruptionBudget }

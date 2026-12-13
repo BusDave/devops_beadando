@@ -3,6 +3,9 @@
 #   1. kind cluster from kind.yaml
 #   2. namespaces sensorhub-dev / sensorhub-prod ("restricted" Pod Security)
 #   3. per-environment secrets with RANDOM values, created only if missing
+#   4. Argo CD (pinned, checksum-verified) + the SensorHub AppProject and
+#      Applications; from then on Argo CD deploys whatever main says.
+#      Set SKIP_ARGOCD=1 to stop after step 3 (CI uses plain Helm).
 #
 # Secrets never live in Git: every cluster gets its own random values, so a
 # clean environment needs nobody else's key or password. Existing secrets are
@@ -41,4 +44,30 @@ for env in dev prod; do
       --from-literal=demo-signing-secret="$(openssl rand -hex 24)" >/dev/null
   fi
 done
+if [[ "${SKIP_ARGOCD:-0}" != 1 ]]; then
+  ARGOCD_VERSION=v3.6.6
+  if kubectl get namespace argocd >/dev/null 2>&1; then
+    step "Argo CD already installed"
+  else
+    step "installing Argo CD $ARGOCD_VERSION (checksum-verified manifest)"
+    tmp="$(mktemp -d)"
+    curl -fsSL -o "$tmp/install.yaml" \
+      "https://raw.githubusercontent.com/argoproj/argo-cd/$ARGOCD_VERSION/manifests/install.yaml"
+    (cd "$tmp" && shasum -a 256 -c "$OLDPWD/gitops/argocd-install.sha256" >/dev/null) \
+      || { echo "Argo CD manifest checksum mismatch" >&2; exit 1; }
+    kubectl create namespace argocd >/dev/null
+    kubectl -n argocd apply --server-side -f "$tmp/install.yaml" >/dev/null
+    # Not needed here (no SSO, notifications or ApplicationSets): save ~150 MB RAM.
+    kubectl -n argocd scale deploy argocd-dex-server argocd-notifications-controller \
+      argocd-applicationset-controller --replicas=0 >/dev/null
+    # Poll Git every 60 s instead of the default 180 s.
+    kubectl -n argocd patch configmap argocd-cm --type merge \
+      -p '{"data":{"timeout.reconciliation":"60s"}}' >/dev/null
+    kubectl -n argocd rollout restart statefulset argocd-application-controller >/dev/null
+  fi
+  kubectl -n argocd rollout status deploy/argocd-repo-server --timeout=300s >/dev/null
+  kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=300s >/dev/null
+  step "applying AppProject + Applications (gitops/)"
+  kubectl apply -f gitops/project.yaml -f gitops/applications.yaml >/dev/null
+fi
 step "ready (kubectl context: kind-$CLUSTER)"

@@ -1,0 +1,49 @@
+# Desired state lives in Git: chart/ + chart/values-<env>.yaml on main.
+#  - dev:  values-dev.yaml is updated by CI after every successful main build
+#  - prod: values-prod.yaml changes only through a reviewed release PR
+# selfHeal reverts manual drift (e.g. kubectl scale) to what Git says.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sensorhub-dev
+  namespace: argocd
+spec:
+  project: sensorhub
+  source:
+    repoURL: https://github.com/BusDave/devops_beadando.git
+    targetRevision: main
+    path: chart
+    helm:
+      releaseName: sensorhub
+      valueFiles: [values-dev.yaml]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: sensorhub-dev
+  syncPolicy:
+    automated: { enabled: true, prune: true, selfHeal: true }
+    retry:
+      limit: 5
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sensorhub-prod
+  namespace: argocd
+spec:
+  project: sensorhub
+  source:
+    repoURL: https://github.com/BusDave/devops_beadando.git
+    targetRevision: main
+    path: chart
+    helm:
+      releaseName: sensorhub
+      valueFiles: [values-prod.yaml]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: sensorhub-prod
+  syncPolicy:
+    automated: { enabled: true, prune: true, selfHeal: true }
+    retry:
+      limit: 5
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }

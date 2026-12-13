@@ -72,8 +72,11 @@ def create_app(init_db: bool = True) -> FastAPI:
 
     @app.get("/healthz", tags=["ops"], include_in_schema=False)
     def healthz() -> dict[str, str]:
-        """Liveness: the process is up. Deliberately does not touch the database."""
-        return {"status": "ok"}
+        """Liveness: the process is up. Deliberately does not touch the database.
+
+        Also reports the running version, so a rollout can be verified per pod.
+        """
+        return {"status": "ok", "version": __version__}
 
     @app.get("/readyz", tags=["ops"], include_in_schema=False)
     def readyz() -> Response:

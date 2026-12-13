@@ -22,7 +22,9 @@ def _target(client: TestClient, admin: dict[str, str], name: str = "t1") -> dict
 
 
 def test_health_and_readiness(client: TestClient) -> None:
-    assert client.get("/healthz").json() == {"status": "ok"}
+    body = client.get("/healthz").json()
+    assert body["status"] == "ok"
+    assert body["version"]
     assert client.get("/readyz").status_code == 200
 
 

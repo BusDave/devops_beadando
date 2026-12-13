@@ -62,7 +62,7 @@ smoke: ## Smoke-test a running stack (API_URL / TOKEN can be overridden)
 ENV ?= dev
 
 .PHONY: cluster-up
-cluster-up: ## Create the kind cluster, namespaces and random per-env secrets
+cluster-up: ## kind cluster + namespaces + random secrets + Argo CD + Applications
 	./scripts/bootstrap.sh
 
 .PHONY: cluster-down
@@ -78,8 +78,18 @@ chart-check: ## Lint the Helm chart and schema-validate both environments
 	    | kubeconform -strict -summary -kubernetes-version 1.34.0 || exit 1; \
 	done
 
+.PHONY: gitops-status
+gitops-status: ## Argo CD sync/health and the image each environment runs
+	@kubectl -n argocd get applications -o custom-columns='APP:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,REVISION:.status.sync.revision'
+	@for e in dev prod; do printf '%-5s ' $$e; kubectl -n sensorhub-$$e get deploy sensorhub-api -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'; done
+
+.PHONY: argocd-ui
+argocd-ui: ## Argo CD UI on https://localhost:8443 (prints the admin password)
+	@echo "user: admin  password: $$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d)"
+	kubectl -n argocd port-forward svc/argocd-server 8443:443
+
 .PHONY: deploy
-deploy: ## helm upgrade --install ENV=dev|prod (Argo CD automates this in phase 4)
+deploy: ## Manual helm install ENV=dev|prod WITHOUT Argo CD (CI / debugging only)
 	helm upgrade --install sensorhub chart -n sensorhub-$(ENV) \
 	  -f chart/values-$(ENV).yaml --wait --timeout 5m
 

@@ -38,5 +38,13 @@ mit fogadtam el, mit ellenőriztem és mit javítottam.
 | Elérhetetlen ingress | az AI a k3s ServiceLB-t memóriaspórolás miatt kikapcsolta, de pont ezen át érhető el az ingress | ez is szerepet játszott a k3d elhagyásában; port-forward ingress helyett |
 | Visszaállítás migrációval | a régi verzió `alembic upgrade head`-je elhasalna egy újabb sémán | `sensorhub.migrate`: ilyenkor kihagyja a migrációt; két integrációs teszt védi |
 
+## 4. fázis – ellenőrzés és döntések
+
+| Téma | Mi történt | Döntés |
+|---|---|---|
+| Prod-kiadás újraépítéssel | az első terv a tagre újra buildelt volna; így a prod más digestet kapott volna, mint ami dev-ben futott | a tag nem épít: a commit már tesztelt image-ét címkézi fel, és a CI ellenőrzi, hogy a digest nem változott |
+| CI-jogosultság PR-nyitáshoz | az AI be akarta kapcsolni, hogy a GitHub Actions PR-t nyithasson és **hagyhasson jóvá**; ezt az eszköz engedélykérésre megállította | ezt a beállítást én döntöm el; a release job enélkül is működik (link a PR megnyitásához) |
+| Self-heal | mérés: kézi `kubectl scale` → 1 mp alatt visszaállt | bekerült a runbookba bizonyítékként |
+
 ## Amit tudatosan nem vettem át
 - *(a további fázisokban bővül)*

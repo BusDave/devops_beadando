@@ -39,20 +39,23 @@ make down        # leállítás (az adatbázis megmarad) | make clean: kötet t�
 A `compose.yaml`-ban lévő jelszavak/tokenek **csak helyi fejlesztői értékek**
 (`local-dev-*`), nem valódi titkok. Felülírhatók `.env` fájllal (`.env.example`).
 
-## Kubernetes (kind + Helm)
+## Kubernetes + GitOps (kind, Helm, Argo CD)
 
 Előfeltétel: `kind`, `helm`, `kubectl` (macOS: `brew install kind helm`).
 
 ```bash
-make cluster-up            # kind klaszter + namespace-ek + generált titkok (Gitben nincs titok)
-make deploy ENV=dev        # helm upgrade --install a chart/values-dev.yaml szerint
-make deploy ENV=prod       # 2 replika, PDB, a dev-ből előléptetett image digest
+make cluster-up            # kind + namespace-ek + generált titkok + Argo CD + Applications
+make gitops-status         # mindkét környezet Synced/Healthy? melyik image fut?
 make k8s-smoke ENV=prod    # 1. folyamat port-forwardon keresztül
+make argocd-ui             # Argo CD felület: https://localhost:8443
 make chart-check           # helm lint + sémavalidálás
 make cluster-down
 ```
 
-A teljes klaszter mindkét környezettel ~1,2 GB RAM-ot használ.
+A kívánt állapot a Gitben van: `chart/values-dev.yaml` (a CI frissíti minden main build után)
+és `chart/values-prod.yaml` (csak kiadási PR-ral változik). Kiadás és visszaállítás:
+[runbook](docs/runbooks/release-and-rollback.md). A klaszter mindkét környezettel és az
+Argo CD-vel együtt ~1,8 GB RAM-ot használ.
 
 ## Fejlesztés
 
@@ -121,6 +124,7 @@ tests/            unit · integration · e2e felhasználói folyamatok
 scripts/          bootstrap.sh (klaszter + titkok) · smoke-test.sh · k8s-smoke.sh
 docs/             architektúra, ADR-ek, folyamatok, AI-használat
 chart/            Helm chart + values-dev.yaml / values-prod.yaml · kind.yaml: klaszter
+gitops/           Argo CD AppProject + Applications (dev, prod)
 compose.yaml      helyi környezet · Dockerfile: egy image, több szerep
 ```
 
@@ -129,6 +133,6 @@ compose.yaml      helyi környezet · Dockerfile: egy image, több szerep
 - [x] 1. fázis – alkalmazás, tesztek, Docker Compose, alap CI
 - [x] 2. fázis – image build + GHCR, Trivy, SBOM, cosign aláírás ([részletek](docs/security.md))
 - [x] 3. fázis – Kubernetes (kind), Helm chart dev/prod, titokkezelés ([ADR 0005](docs/adr/0005-kubernetes-kind-helm.md))
-- [ ] 4. fázis – Argo CD GitOps, verzióváltás és rollback
+- [x] 4. fázis – Argo CD GitOps, verzióváltás és rollback ([runbook](docs/runbooks/release-and-rollback.md))
 - [ ] 5. fázis – Prometheus/Grafana/Loki, SLO-k, riasztások
 - [ ] 6. fázis – backup/restore és hibainjektálási próbák, runbookok
