@@ -53,3 +53,14 @@ Miért ezek: a felhasználó (az eszköz) két dolgot tapasztal: hogy az esemén
 A szabályokat a CI `promtool test rules` paranccsal teszteli (`observability/files/rules-test.yml`):
 10 % hibás forgalomra szól, egészséges forgalomra nem.
 Értesítést (Alertmanager) nem küldünk: a riasztások a Prometheus *Alerts* oldalán látszanak.
+
+## Eredmények (mérve, 2026-12-13)
+
+| Ellenőrzés | Eredmény |
+|---|---|
+| Gyűjtött célpontok | 6/6 `up` (dev: 1 API + 1 worker, prod: 2 + 2) |
+| SLI-k normál forgalomnál | rendelkezésre állás 100 %, kézbesítés ≤ 30 s: 100 % (dev és prod) |
+| Szabálytesztek (`promtool`, CI-ban is) | 10 % hibás forgalom → burn-rate riasztás szól; hibamentes → nem szól, SLI = 1 |
+| Élő riasztás-próba (dev) | a mock fogadó hibára állítva → 15 újrapróbálás, 2 `dead` → `SensorHubDeadLetters` **273 s** után `firing`; fogadó vissza + replay → mind a 2 kézbesült, 0 `dead` |
+| Verzióváltás a dashboardon | a „Running version” panel a `sensorhub_build_info` alapján mutatja (pl. `sha-54b7add`) |
+| Az élő ellenőrzés hibát talált | az SLI 5xx nélkül üres volt 100 % helyett → javítva, teszt védi |
